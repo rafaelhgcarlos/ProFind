@@ -242,7 +242,7 @@ describe('AdminServiceRequestsPage', () => {
     await waitFor(() => expect(mocks.listRequests).toHaveBeenCalledWith(
       expect.objectContaining({ pending: 'ALL', pageSize: 12 }),
     ))
-    expect(screen.getByRole('link', { name: 'Ver detalhes' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Ver detalhes' })).toHaveAttribute(
       'href',
       `/admin/pendencias/${request.requestId}`,
     )

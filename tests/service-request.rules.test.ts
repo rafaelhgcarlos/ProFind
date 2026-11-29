@@ -2027,6 +2027,154 @@ describe('service request transactional proof', () => {
     await assertFails(deleteDoc(doc(firstFirestore, ...availabilityPath)))
   })
 
+  it('aplica a rotina em semanas diferentes, respeita exceções e preserva a reserva', async () => {
+    await seedScenario(['request-1', 'request-2'])
+    const firestore = testEnvironment.authenticatedContext(professionalA).firestore()
+    const other = testEnvironment.authenticatedContext(professionalB).firestore()
+    const professional = serviceFor(firestore, professionalA)
+    const client = serviceFor(testEnvironment.authenticatedContext(clientId).firestore(), clientId)
+    const availability = createProfessionalAvailabilityService({
+      getActorId: () => professionalA,
+      repository: createProfessionalAvailabilityRepository(firestore),
+    })
+    const weekday = (new Date(`${serviceDate}T12:00:00Z`).getUTCDay() + 6) % 7
+    const routine = {
+      paused: false,
+      days: Array.from({ length: 7 }, (_, index) => index === weekday ? ['MORNING' as const] : []),
+    }
+
+    await availability.saveDay(serviceDate, { MORNING: false, AFTERNOON: null, EVENING: null })
+    await availability.saveRoutine(routine)
+    const parent = doc(firestore, 'professionalAvailability', professionalA)
+    await assertFails(getDoc(doc(other, parent.path)))
+    await assertFails(updateDoc(doc(other, parent.path), { paused: true, updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(parent, { 'days.mon': ['INVALID'], updatedAt: serverTimestamp() }))
+    const detail = doc(firestore, 'serviceRequestOpportunityDetails', 'request-1')
+    const scope = { categoryId, specialtyId, cityIbgeCode, serviceDate, period: 'MORNING' as const }
+    expect((await professional.listOpenOpportunities(scope)).items).toEqual([])
+    await assertFails(getDoc(detail))
+    await expect(professional.acceptRequest({ requestId: 'request-1', expectedRound: 1 })).rejects.toThrow()
+
+    const nextWeek = saoPauloDate(17)
+    const future = await client.createRequest({ ...creationInput('weekly-routine-request-0001'), serviceDate: nextWeek })
+    await assertSucceeds(getDoc(doc(firestore, 'serviceRequestOpportunityDetails', future.request.requestId)))
+    const admin = createAdminServiceRequestService({
+      firestore: testEnvironment.authenticatedContext(adminId).firestore(),
+      getActorId: () => adminId,
+    })
+    await expect(admin.verifyEligibility(future.request.requestId)).resolves.toMatchObject({
+      verification: 'ELIGIBLE_FOUND', eligibleProfessionalIds: [professionalA],
+    })
+    await availability.saveDay(serviceDate, { MORNING: null, AFTERNOON: true, EVENING: null })
+    expect((await availability.loadDay(serviceDate)).periods).toEqual(expect.arrayContaining([
+      expect.objectContaining({ period: 'MORNING', available: true, exception: null }),
+      expect.objectContaining({ period: 'AFTERNOON', available: true, exception: true, routineAvailable: false }),
+    ]))
+    const feed = feedFor(professional)
+    try {
+      await feed.waitForPage(({ page }) => ['request-1', future.request.requestId].every((id) => page.items.some((item) => item.requestId === id)))
+      await availability.saveDay(serviceDate, { MORNING: false, AFTERNOON: true, EVENING: null })
+      await feed.waitForPage(({ page }) => page.items.length > 0 && page.items.every((item) => item.serviceDate !== serviceDate))
+    } finally {
+      feed.unsubscribe()
+    }
+
+    await availability.saveDay(serviceDate, { MORNING: null, AFTERNOON: true, EVENING: null })
+    await assertSucceeds(getDoc(detail))
+    let detailState = 'loading'
+    const stopDetail = professional.subscribeProfessionalOpportunityDetails({
+      requestId: 'request-1',
+      onDetails: (snapshot) => { if (!snapshot.fromCache) detailState = 'available' },
+      onUnavailable: () => { detailState = 'unavailable' },
+      onError: () => { detailState = 'error' },
+    })
+    try {
+      await expect.poll(() => detailState).toBe('available')
+      await availability.saveRoutine({ ...routine, paused: true })
+      await expect.poll(() => detailState).toBe('unavailable')
+      await availability.saveRoutine(routine)
+      await expect.poll(() => detailState).toBe('available')
+    } finally {
+      stopDetail()
+    }
+    await professional.acceptRequest({ requestId: 'request-1', expectedRound: 1 })
+    await availability.saveRoutine({ ...routine, paused: true })
+    expect((await getDoc(doc(firestore, 'professionalReservations', professionalA, 'slots', slotId))).exists()).toBe(true)
+    await availability.saveRoutine(routine)
+    await expect(professional.acceptRequest({ requestId: 'request-2', expectedRound: 1 })).rejects.toMatchObject({ code: 'slot-conflict' })
+  }, 20_000)
+
+  it('autoriza somente municípios explícitos e mantém a cidade-base independente', async () => {
+    await seedScenario()
+    const secondary = '3550308'
+    const outside = '3304557'
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await updateDoc(doc(db, 'professionalProfiles', professionalA), {
+        serviceMode: 'SELECTED_CITIES',
+        selectedCities: [{ city: 'São Paulo', stateCode: 'SP', ibgeCode: secondary }],
+        selectedCityIbgeCodes: [secondary],
+      })
+      await updateDoc(doc(db, 'professionalOperationalProfiles', professionalA), {
+        approvedSelectedCityIbgeCodes: [secondary],
+        eligibleCityIbgeCodes: [cityIbgeCode, secondary, outside],
+      })
+    })
+    const client = serviceFor(testEnvironment.authenticatedContext(clientId).firestore(), clientId)
+    const firestore = testEnvironment.authenticatedContext(professionalA).firestore()
+    const professional = serviceFor(firestore, professionalA)
+    const scoped = await client.createRequest({ ...creationInput('coverage-secondary-0000001'), city: 'São Paulo', cityIbgeCode: secondary })
+    const other = await client.createRequest({ ...creationInput('coverage-outside-00000001'), city: 'Rio de Janeiro', stateCode: 'RJ', cityIbgeCode: outside })
+    const feed = feedFor(professional)
+    try {
+      const snapshot = await feed.waitForPage(({ page }) => page.items.some((item) => item.requestId === scoped.request.requestId)
+        && page.items.some((item) => item.requestId === 'request-1'))
+      expect(snapshot.page.items.map((item) => item.requestId)).not.toContain(other.request.requestId)
+    } finally {
+      feed.unsubscribe()
+    }
+    await assertFails(getDoc(doc(firestore, 'serviceRequests', other.request.requestId)))
+    await assertFails(getDoc(doc(firestore, 'serviceRequestOpportunityDetails', other.request.requestId)))
+    await assertFails(updateDoc(doc(firestore, 'professionalOperationalProfiles', professionalA), { eligibleCityIbgeCodes: [outside] }))
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), 'professionalOperationalProfiles', professionalA), {
+        reviewStatus: 'UNDER_REVIEW', profileVersion: 2,
+      })
+    })
+    await assertFails(getDoc(doc(firestore, 'serviceRequestOpportunityDetails', scoped.request.requestId)))
+    await expect(professional.acceptRequest({ requestId: scoped.request.requestId, expectedRound: 1 })).rejects.toThrow()
+  }, 20_000)
+
+  it('revalida uma rotina pausada durante o aceite e não cria reserva', async () => {
+    await seedScenario()
+    const firestore = testEnvironment.authenticatedContext(professionalA).firestore()
+    const availability = createProfessionalAvailabilityService({
+      getActorId: () => professionalA,
+      repository: createProfessionalAvailabilityRepository(firestore),
+    })
+    const weekday = (new Date(`${serviceDate}T12:00:00Z`).getUTCDay() + 6) % 7
+    const routine = { paused: false, days: Array.from({ length: 7 }, (_, index) => index === weekday ? ['MORNING' as const] : []) }
+    await availability.saveRoutine(routine)
+    await availability.saveDay(serviceDate, { MORNING: null, AFTERNOON: null, EVENING: null })
+    let signalRead!: () => void
+    let finishReading!: () => void
+    const reading = new Promise<void>((resolve) => { signalRead = resolve })
+    const release = new Promise<void>((resolve) => { finishReading = resolve })
+    const professional = serviceFor(firestore, professionalA, {
+      async afterRead() { signalRead(); await release },
+    })
+    const accepting = professional.acceptRequest({ requestId: 'request-1', expectedRound: 1 })
+    const result = expect(accepting).rejects.toMatchObject({ code: 'not-eligible' })
+    try {
+      await reading
+      await availability.saveRoutine({ ...routine, paused: true })
+    } finally {
+      finishReading()
+    }
+    await result
+    expect((await getDoc(doc(firestore, 'professionalReservations', professionalA, 'slots', slotId))).exists()).toBe(false)
+  }, 15_000)
+
   it('edita períodos sem remover reserva nem alterar a aprovação profissional', async () => {
     await seedScenario()
     const professionalFirestore = testEnvironment
@@ -2049,7 +2197,7 @@ describe('service request transactional proof', () => {
     const loaded = await availability.loadDay(serviceDate)
     expect(
       loaded.periods.find((period) => period.period === 'MORNING'),
-    ).toMatchObject({ available: true, reserved: true })
+    ).toMatchObject({ available: false, reserved: true, exception: true })
 
     await availability.saveDay(serviceDate, {
       MORNING: false,
@@ -2085,7 +2233,7 @@ describe('service request transactional proof', () => {
       ),
     ])
     expect(reservation.exists()).toBe(true)
-    expect(morningSlot.data()?.available).toBe(false)
+    expect(morningSlot.data()?.available).toBe(true)
     expect(operational.data()).toEqual(before.data())
   })
 

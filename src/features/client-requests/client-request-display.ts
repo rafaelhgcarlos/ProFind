@@ -19,7 +19,7 @@ export function clientRequestStatusVariant(request: ServiceRequestSummary, now =
   if (hasExpiredAcceptance(request, now)) return 'warning' as const
   if (request.status === 'CANCELLED') return 'destructive' as const
   if (request.status === 'COMPLETED') return 'success' as const
-  if (request.status === 'IN_PROGRESS') return 'warning' as const
+  if (request.status === 'IN_PROGRESS') return 'info' as const
   if (request.status === 'ASSIGNED') return 'default' as const
   return 'outline' as const
 }

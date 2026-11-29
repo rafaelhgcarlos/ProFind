@@ -147,7 +147,7 @@ describe('ProfessionalOpportunityDetailsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Eletricista' })).toBeInTheDocument()
     expect(screen.getByText(/Preciso revisar duas tomadas/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Campinas — SP' })).toBeInTheDocument()
-    expect(screen.getByText('8:00 às 12:00')).toBeInTheDocument()
+    expect(screen.getByText('Manhã · 08:00–12:00')).toBeInTheDocument()
     expect(
       screen.getByText(
         'O endereço completo estará disponível após a confirmação do aceite.',

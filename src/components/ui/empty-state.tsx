@@ -25,7 +25,7 @@ export function EmptyState({
         </div>
       ) : null}
       <h3 className="text-lg font-bold tracking-tight">{title}</h3>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
+      <p className="mx-auto mt-2 max-w-[36ch] text-base leading-relaxed text-muted-foreground">{description}</p>
       {action ? <div className="mt-5">{action}</div> : null}
     </div>
   )

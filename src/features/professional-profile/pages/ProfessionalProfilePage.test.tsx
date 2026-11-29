@@ -478,7 +478,7 @@ describe('ProfessionalProfilePage', () => {
       'Sua sessão não tem permissão para alterar este perfil.',
       { selector: '#professional-save-feedback' },
     )
-    expect(feedback).toHaveFocus()
+    await waitFor(() => expect(feedback).toHaveFocus())
     expect(mocks.toastError).toHaveBeenCalledWith(
       'Sua sessão não tem permissão para alterar este perfil.',
     )
@@ -816,7 +816,8 @@ describe('ProfessionalProfilePage', () => {
     expect(screen.getByDisplayValue('Campinas')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'UF' })).toHaveTextContent('SP')
     expect(screen.queryByLabelText(/código IBGE/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: '30 km' })).toBeChecked()
+    expect(screen.getByText(/cobertura desse cadastro é a cidade-base/i)).toBeVisible()
+    expect(screen.queryByRole('radio', { name: '30 km' })).not.toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Aceitando novos serviços' })).toBeChecked()
     expect(screen.getByText('Cadastro enviado')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Pausar perfil' })).toBeInTheDocument()
@@ -870,31 +871,16 @@ describe('ProfessionalProfilePage', () => {
     expect(screen.queryByLabelText(/logradouro|rua|número|complemento/i)).not.toBeInTheDocument()
   })
 
-  it('alterna dinamicamente entre raio e atendimento somente na cidade', async () => {
+  it('permite selecionar várias cidades mantendo a cidade-base e oferece cobertura municipal', async () => {
     const user = userEvent.setup()
     await renderProfile()
-
     await screen.findByLabelText('Nome público *')
-    expect(
-      screen.queryByRole('radiogroup', { name: 'Raio aproximado' }),
-    ).not.toBeInTheDocument()
-    await user.click(
-      screen.getByRole('radio', {
-        name: 'Minha cidade e regiões próximas',
-      }),
-    )
-    expect(
-      screen.getByRole('radiogroup', { name: 'Raio aproximado' }),
-    ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole('radio', { name: 'Somente na minha cidade' }),
-    )
-    expect(
-      screen.queryByRole('radiogroup', { name: 'Raio aproximado' }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('radio', { name: 'Atendimento remoto' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Cobertura autorizada' })).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Várias cidades' }))
+    expect(screen.getByText(/0\/10 municípios selecionados/)).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Raio aproximado' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Somente a cidade-base' }))
+    expect(screen.queryByText(/0\/10 municípios selecionados/)).not.toBeInTheDocument()
   })
 
   it('consulta o ViaCEP após oito dígitos e permite corrigir a localização', async () => {
@@ -978,16 +964,17 @@ describe('ProfessionalProfilePage', () => {
     const serviceModes = within(
       screen.getByRole('radiogroup', { name: 'Como você atende?' }),
     )
-    expect(serviceModes.getAllByRole('radio')).toHaveLength(3)
+    expect(serviceModes.getAllByRole('radio')).toHaveLength(2)
     expect(
       serviceModes
         .getAllByRole('radio')
         .some((option) => option.getAttribute('data-state') === 'checked'),
     ).toBe(false)
     expect(screen.getByText('Rascunho')).toBeInTheDocument()
+    await userEvent.click(screen.getByText('Checklist para análise'))
     expect(
       screen.getByRole('listitem', {
-        name: 'Área de atendimento: pendente',
+        name: 'Localização e área de atendimento: pendente',
       }),
     ).toBeInTheDocument()
   })

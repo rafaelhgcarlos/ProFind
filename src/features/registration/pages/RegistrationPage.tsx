@@ -131,9 +131,9 @@ export function RegistrationPage() {
 
   return (
     <AppShell>
-      <section className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,0.7fr)] lg:items-start lg:gap-16 lg:px-8 lg:py-20">
+      <section className="mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-6 sm:py-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,0.7fr)] lg:items-start lg:gap-16 lg:px-8 lg:py-20">
         <div className="mx-auto w-full max-w-xl lg:mx-0">
-          <Button variant="link" asChild>
+          <Button variant="ghost" className="-ml-3" asChild>
             <Link to="/">
               <ArrowLeft aria-hidden="true" />
               Voltar para o início
@@ -145,16 +145,15 @@ export function RegistrationPage() {
               <ShieldCheck aria-hidden="true" className="size-3.5" />
               Cadastro seguro
             </Badge>
-            <h1 className="mt-5 text-3xl font-bold tracking-[-0.04em] text-balance sm:text-4xl">
+            <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-balance sm:text-4xl">
               Crie sua conta no ProFind
             </h1>
             <p className="mt-3 max-w-lg leading-7 text-muted-foreground">
-              Informe somente o necessário para criar sua identidade e acessar
-              recursos protegidos.
+              Crie uma conta para solicitar serviços, atuar como profissional ou usar os dois modos.
             </p>
           </div>
 
-          <Card className="mt-8 border-border/80 bg-surface-raised">
+          <Card className="mt-8 bg-card">
             <CardHeader className="pb-4">
               <h2 className="text-lg font-bold tracking-tight">Seus dados de acesso</h2>
               <p className="text-sm leading-6 text-muted-foreground">

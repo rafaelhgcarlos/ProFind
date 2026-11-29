@@ -33,7 +33,7 @@ import { PageHeader, type PageHeading } from './PageHeader'
 import { MobileNavigationMore } from './MobileNavigationMore'
 
 const SIDEBAR_STORAGE_KEY = 'profind-sidebar-compact'
-const mobileLinkClass = 'relative flex min-h-16 min-w-0 max-w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-sm px-1 text-[0.68rem] font-medium text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
+const mobileLinkClass = 'relative flex min-h-16 min-w-0 max-w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-md px-1 text-[0.68rem] font-medium text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring min-[375px]:text-xs'
 const mobileActiveClass = 'bg-accent text-accent-foreground after:absolute after:top-0 after:h-0.5 after:w-8 after:rounded-full after:bg-primary'
 
 function CompactTooltip({ compact, label, children }: { compact: boolean; label: string; children: ReactElement }) {
@@ -188,7 +188,7 @@ export function AuthenticatedLayout({
   const moreItems = navigation.filter((item) => item.mobilePlacement === 'more')
   const activeMore = moreItems.find((item) => isNavigationItemActive(activePathname, item.href))
   const mobileColumns = mobileNavigationItems.length + Number(moreItems.length > 0)
-  const mobileItemClass = cn(mobileLinkClass, mode === 'professional' && 'px-0.5 min-[375px]:text-xs')
+  const mobileItemClass = cn(mobileLinkClass, mode === 'professional' && 'px-0.5')
   const initials = userName
     .split(' ')
     .slice(0, 2)
@@ -299,7 +299,7 @@ export function AuthenticatedLayout({
               <TooltipContent side={compact ? 'right' : 'bottom'}>{toggleLabel}</TooltipContent>
             </Tooltip>
           </div>
-          <div className={compact ? 'sr-only' : 'px-5 pt-5 text-xs font-semibold uppercase tracking-wider text-muted-foreground'}>
+          <div className={compact ? 'sr-only' : 'px-5 pt-5 text-sm font-semibold text-muted-foreground'}>
             {modeLabels[mode]}
           </div>
           <nav id={desktopNavigationId} aria-label={modeLabels[mode]} className={cn('grid min-h-0 flex-1 content-start gap-1 overflow-y-auto p-3', compact && 'p-2')}>
@@ -385,7 +385,6 @@ export function AuthenticatedLayout({
             <ThemeToggle />
             <div className="hidden min-w-0 text-right sm:block">
               <p className="max-w-48 truncate text-sm font-semibold">{userName}</p>
-              <p className="text-xs text-muted-foreground">Conta ativa</p>
             </div>
             <DropdownMenu
               modal={false}
@@ -393,7 +392,7 @@ export function AuthenticatedLayout({
               onOpenChange={setAccountMenuOpen}
             >
                 <DropdownMenuTrigger asChild>
-                  <button type="button" aria-label={`Abrir menu da conta de ${userName}`} className="rounded-full focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30">
+                  <button type="button" aria-label={`Abrir menu da conta de ${userName}`} className="grid min-h-11 min-w-11 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30">
                     <Avatar>
                       {userAvatarUrl ? <AvatarImage src={userAvatarUrl} alt="" /> : null}
                       <AvatarFallback>{initials}</AvatarFallback>

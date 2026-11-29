@@ -1,3 +1,4 @@
+import { parseWeeklyAvailability } from '../services/availability-policy'
 import {
   collection,
   doc,
@@ -25,6 +26,8 @@ import {
   getOpportunityIneligibilityReason,
   hasCurrentApprovedProfessionalAccess,
   opportunityAvailabilitySlot,
+  opportunitySlotAvailable,
+  authorizedOpportunityCities,
   opportunityOperationalProfile,
   opportunityProfessionalProfile,
   type OpportunityEligibilityContext,
@@ -555,6 +558,7 @@ function eligibilityContext(
   operationalData: DocumentData | undefined,
   profileData: DocumentData | undefined,
   availabilityData: DocumentData | undefined,
+  routineData: DocumentData | undefined,
   reservationExists: boolean,
   refusalExists: boolean,
   currentTime: Date,
@@ -564,6 +568,7 @@ function eligibilityContext(
     operationalProfile: opportunityOperationalProfile(operationalData),
     professionalProfile: opportunityProfessionalProfile(profileData),
     availability: opportunityAvailabilitySlot(availabilityData),
+    routine: parseWeeklyAvailability(routineData),
     reservationExists,
     refusalExists,
     now: currentTime,
@@ -856,6 +861,7 @@ export function createServiceRequestRepository({
     )
     const [
       roundSnapshot,
+      routineSnapshot,
       operationalSnapshot,
       profileSnapshot,
       availabilitySnapshot,
@@ -863,6 +869,7 @@ export function createServiceRequestRepository({
       reservationSnapshot,
     ] = await Promise.all([
       getDoc(roundReference),
+      getDoc(doc(firestore, 'professionalAvailability', input.professionalId)),
       getDoc(
         doc(
           firestore,
@@ -912,6 +919,7 @@ export function createServiceRequestRepository({
         operationalSnapshot.data(),
         profileSnapshot.data(),
         availabilitySnapshot.data(),
+          routineSnapshot.data(),
         reservationSnapshot.exists(),
         refusalSnapshot.exists(),
         now(),
@@ -1973,11 +1981,12 @@ export function createServiceRequestRepository({
       'slots',
       slotId,
     )
-    const [operationalSnapshot, profileSnapshot, availabilitySnapshot, reservationSnapshot] =
+    const [operationalSnapshot, profileSnapshot, availabilitySnapshot, routineSnapshot, reservationSnapshot] =
       await Promise.all([
         getDoc(operationalReference),
         getDoc(profileReference),
         getDoc(availabilityReference),
+        getDoc(doc(firestore, 'professionalAvailability', professionalId)),
         getDoc(reservationReference),
       ])
     const baseContext = eligibilityContext(
@@ -1985,6 +1994,7 @@ export function createServiceRequestRepository({
       operationalSnapshot.data(),
       profileSnapshot.data(),
       availabilitySnapshot.data(),
+          routineSnapshot.data(),
       reservationSnapshot.exists(),
       false,
       currentTime,
@@ -2000,21 +2010,14 @@ export function createServiceRequestRepository({
     if (
       !operational.approvedCategoryIds.includes(input.categoryId) ||
       !operational.approvedSpecialtyIds.includes(input.specialtyId) ||
-      !operational.eligibleCityIbgeCodes.includes(input.cityIbgeCode)
+      !authorizedOpportunityCities(operational, baseContext.professionalProfile!).includes(input.cityIbgeCode)
     ) {
       throw new ServiceRequestError(
         'not-eligible',
         'Os filtros não pertencem ao cadastro profissional aprovado.',
       )
     }
-    if (
-      !baseContext.availability ||
-      baseContext.availability.professionalId !== professionalId ||
-      baseContext.availability.serviceDate !== input.serviceDate ||
-      baseContext.availability.period !== input.period ||
-      !baseContext.availability.available ||
-      baseContext.reservationExists
-    ) {
+    if (!opportunitySlotAvailable(baseContext, input.serviceDate, input.period)) {
       return { items: [], nextCursor: null }
     }
 
@@ -2120,15 +2123,19 @@ export function createServiceRequestRepository({
     )
     let operationalSnapshot: DocumentSnapshot<DocumentData> | null = null
     let profileSnapshot: DocumentSnapshot<DocumentData> | null = null
+    let routineSnapshot: DocumentSnapshot<DocumentData> | null = null
     let accessFingerprint = ''
     let stopped = false
     let emission = 0
     let queryUnsubscribers: Unsubscribe[] = []
+    const slotWatches = new Map<string, Unsubscribe[]>()
 
     const clearRequestListeners = () => {
       emission += 1
       for (const unsubscribe of queryUnsubscribers) unsubscribe()
       queryUnsubscribers = []
+      for (const subscriptions of slotWatches.values()) subscriptions.forEach((stop) => stop())
+      slotWatches.clear()
     }
 
     const emitEmptyPage = () => {
@@ -2139,7 +2146,7 @@ export function createServiceRequestRepository({
     }
 
     const rebuildRequestListeners = () => {
-      if (stopped || !operationalSnapshot || !profileSnapshot) return
+      if (stopped || !operationalSnapshot || !profileSnapshot || !routineSnapshot) return
       const operationalProfile = opportunityOperationalProfile(
         operationalSnapshot.data(),
       )
@@ -2169,7 +2176,7 @@ export function createServiceRequestRepository({
             operationalProfile.approvedSpecialtyIds.includes(specialty.id),
         )
         .flatMap((specialty) =>
-          operationalProfile.eligibleCityIbgeCodes.map((cityIbgeCode) => ({
+          authorizedOpportunityCities(operationalProfile, professionalProfile!).map((cityIbgeCode) => ({
             categoryId: specialty.categoryId,
             specialtyId: specialty.id,
             cityIbgeCode,
@@ -2179,6 +2186,8 @@ export function createServiceRequestRepository({
         version: operationalProfile.profileVersion,
         approvedVersion: operationalProfile.approvedVersion,
         scopes,
+        routine: routineSnapshot.data(),
+        routineFromCache: routineSnapshot.metadata.fromCache,
         feedPage,
         pageLimit,
       })
@@ -2200,6 +2209,7 @@ export function createServiceRequestRepository({
         }
       >()
       const currentEmission = emission
+      let refresh = 0
 
       const emitMergedPage = async () => {
         if (
@@ -2210,6 +2220,8 @@ export function createServiceRequestRepository({
           return
         }
 
+        const currentRefresh = ++refresh
+        let availabilityFromCache = routineSnapshot?.metadata.fromCache ?? true
         const requestsById = new Map<string, ServiceRequestSummary>()
         for (const state of queryStates.values()) {
           for (const document of state.documents) {
@@ -2222,6 +2234,22 @@ export function createServiceRequestRepository({
             left.acceptUntil.getTime() - right.acceptUntil.getTime() ||
             left.requestId.localeCompare(right.requestId),
         )
+        const neededSlots = new Set(requests.map((request) => serviceSlotId(request.serviceDate, request.period)))
+        for (const [slot, subscriptions] of slotWatches) {
+          if (!neededSlots.has(slot)) {
+            subscriptions.forEach((stop) => stop())
+            slotWatches.delete(slot)
+          }
+        }
+        for (const slot of neededSlots) {
+          if (slotWatches.has(slot)) continue
+          const subscriptions = ['professionalAvailability', 'professionalReservations'].map((collectionName) =>
+            onSnapshot(doc(firestore, collectionName, professionalId, 'slots', slot), () => {
+              void emitMergedPage().catch(listeners.onError)
+            }, listeners.onError),
+          )
+          slotWatches.set(slot, subscriptions)
+        }
         const items: ProfessionalOpportunitySummary[] = []
 
         for (const request of requests) {
@@ -2257,13 +2285,15 @@ export function createServiceRequestRepository({
               ),
             ),
           ])
-          if (stopped || currentEmission !== emission) return
+          if (stopped || currentEmission !== emission || currentRefresh !== refresh) return
+          availabilityFromCache ||= availability.metadata.fromCache || reservation.metadata.fromCache || refusal.metadata.fromCache
           if (
             getOpportunityIneligibilityReason(request, {
               professionalId,
               operationalProfile,
               professionalProfile,
               availability: opportunityAvailabilitySlot(availability.data()),
+              routine: parseWeeklyAvailability(routineSnapshot?.data()),
               reservationExists: reservation.exists(),
               refusalExists: refusal.exists(),
               now: now(),
@@ -2296,6 +2326,7 @@ export function createServiceRequestRepository({
           }
         }
 
+        if (stopped || currentEmission !== emission || currentRefresh !== refresh) return
         const sourceMayHaveMore = Array.from(queryStates.values()).some(
           (state) =>
             state.documents.length === cumulativeLimit &&
@@ -2315,7 +2346,7 @@ export function createServiceRequestRepository({
                   }
                 : null,
           },
-          fromCache: Array.from(queryStates.values()).some(
+          fromCache: availabilityFromCache || Array.from(queryStates.values()).some(
             (state) => state.fromCache,
           ),
         })
@@ -2365,6 +2396,10 @@ export function createServiceRequestRepository({
       },
       accessError,
     )
+    const unsubscribeRoutine = onSnapshot(doc(firestore, 'professionalAvailability', professionalId), { includeMetadataChanges: true }, (snapshot) => {
+      routineSnapshot = snapshot
+      rebuildRequestListeners()
+    }, accessError)
     const unsubscribeProfile = onSnapshot(
       profileReference,
       (snapshot) => {
@@ -2379,75 +2414,100 @@ export function createServiceRequestRepository({
       clearRequestListeners()
       unsubscribeOperational()
       unsubscribeProfile()
+      unsubscribeRoutine()
     }
   }
 
   function subscribeProfessionalOpportunityDetails(
     requestId: string,
-    _professionalId: string,
+    professionalId: string,
     listeners: ProfessionalOpportunityDetailsListeners,
   ) {
     const requestReference = doc(firestore, 'serviceRequests', requestId)
-    const detailsReference = doc(
-      firestore,
-      'serviceRequestOpportunityDetails',
-      requestId,
-    )
+    const detailsReference = doc(firestore, 'serviceRequestOpportunityDetails', requestId)
     let requestSnapshot: DocumentSnapshot<DocumentData> | undefined
-    let detailsSnapshot: DocumentSnapshot<DocumentData> | undefined
+    let detailSnapshot: DocumentSnapshot<DocumentData> | undefined
+    let stopProjection: Unsubscribe | undefined
+    let slotUnsubscribers: Unsubscribe[] = []
+    let currentSlot = ''
     let stopped = false
+    let generation = 0
 
-    const emit = () => {
-      if (stopped || !requestSnapshot || !detailsSnapshot) return
+    function resetProjection() {
+      stopProjection?.()
+      stopProjection = undefined
+      detailSnapshot = undefined
+    }
+
+    async function refresh() {
+      if (stopped || !requestSnapshot) return
+      const current = ++generation
       try {
         const request = requestFromSnapshot(requestSnapshot)
-        if (request.status !== 'OPEN') {
-          listeners.onUnavailable(
-            new ServiceRequestError(
-              request.status === 'ASSIGNED' ? 'opportunity-taken' : 'not-open',
-              request.status === 'ASSIGNED'
-                ? 'Outro profissional confirmou esta oportunidade.'
-                : 'Esta oportunidade não está mais aberta.',
-            ),
+        assertOpenRound(request, request.round)
+        const slot = serviceSlotId(request.serviceDate, request.period)
+        const slotAndRound = `${slot}:${request.currentRoundId}`
+        const availability = doc(firestore, 'professionalAvailability', professionalId, 'slots', slot)
+        const reservation = doc(firestore, 'professionalReservations', professionalId, 'slots', slot)
+        const refusal = doc(requestReference, 'rounds', request.currentRoundId, 'refusals', professionalId)
+        if (currentSlot !== slotAndRound) {
+          slotUnsubscribers.forEach((stop) => stop())
+          currentSlot = slotAndRound
+          slotUnsubscribers = [availability, reservation, refusal].map((reference) =>
+            onSnapshot(reference, { includeMetadataChanges: true }, runRefresh, listeners.onError),
           )
-          return
         }
-        listeners.onDetails({
-          details: professionalOpportunityDetails(detailsSnapshot, request),
-          fromCache:
-            requestSnapshot.metadata.fromCache ||
-            detailsSnapshot.metadata.fromCache,
-        })
+        const [operational, profile, exception, routine, reserved, refused] = await Promise.all([
+          getDoc(doc(firestore, 'professionalOperationalProfiles', professionalId)),
+          getDoc(doc(firestore, 'professionalProfiles', professionalId)),
+          getDoc(availability),
+          getDoc(doc(firestore, 'professionalAvailability', professionalId)),
+          getDoc(reservation),
+          getDoc(refusal),
+        ])
+        if (stopped || current !== generation) return
+        assertEligibleOpportunity(request, eligibilityContext(
+          professionalId, operational.data(), profile.data(), exception.data(), routine.data(), reserved.exists(), refused.exists(), now(),
+        ))
+        if (!stopProjection) {
+          stopProjection = onSnapshot(detailsReference, { includeMetadataChanges: true }, (snapshot) => {
+            detailSnapshot = snapshot
+            runRefresh()
+          }, (error) => {
+            resetProjection()
+            listeners.onError(error)
+          })
+        }
+        if (detailSnapshot) {
+          listeners.onDetails({
+            details: professionalOpportunityDetails(detailSnapshot, request),
+            fromCache: [requestSnapshot, detailSnapshot, operational, profile, exception, routine, reserved, refused]
+              .some((snapshot) => snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites),
+          })
+        }
       } catch (error) {
+        if (stopped || current !== generation) return
+        resetProjection()
         if (error instanceof ServiceRequestError) listeners.onUnavailable(error)
         else listeners.onError(error)
       }
     }
 
-    const requestUnsubscribe = onSnapshot(
-      requestReference,
-      { includeMetadataChanges: true },
-      (snapshot) => {
+    function runRefresh() { void refresh() }
+    const watches = [
+      onSnapshot(requestReference, { includeMetadataChanges: true }, (snapshot) => {
         requestSnapshot = snapshot
-        emit()
-      },
-      listeners.onError,
-    )
-    const detailsUnsubscribe = onSnapshot(
-      detailsReference,
-      { includeMetadataChanges: true },
-      (snapshot) => {
-        detailsSnapshot = snapshot
-        emit()
-      },
-      listeners.onError,
-    )
+        runRefresh()
+      }, listeners.onError),
+      ...['professionalOperationalProfiles', 'professionalProfiles', 'professionalAvailability'].map((name) =>
+        onSnapshot(doc(firestore, name, professionalId), { includeMetadataChanges: true }, runRefresh, listeners.onError),
+      ),
+    ]
     return () => {
       stopped = true
-      requestSnapshot = undefined
-      detailsSnapshot = undefined
-      requestUnsubscribe()
-      detailsUnsubscribe()
+      resetProjection()
+      slotUnsubscribers.forEach((stop) => stop())
+      watches.forEach((stop) => stop())
     }
   }
 
@@ -2544,6 +2604,7 @@ export function createServiceRequestRepository({
         operationalSnapshot,
         profileSnapshot,
         availabilitySnapshot,
+        routineSnapshot,
         refusalSnapshot,
         reservationSnapshot,
       ] = await Promise.all([
@@ -2551,6 +2612,7 @@ export function createServiceRequestRepository({
         transaction.get(operationalReference),
         transaction.get(profileReference),
         transaction.get(availabilityReference),
+        transaction.get(doc(firestore, 'professionalAvailability', professionalId)),
         transaction.get(refusalReference),
         transaction.get(reservationReference),
       ])
@@ -2568,6 +2630,7 @@ export function createServiceRequestRepository({
           operationalSnapshot.data(),
           profileSnapshot.data(),
           availabilitySnapshot.data(),
+          routineSnapshot.data(),
           reservationSnapshot.exists(),
           refusalSnapshot.exists(),
           now(),
@@ -2701,6 +2764,7 @@ export function createServiceRequestRepository({
         operationalSnapshot,
         profileSnapshot,
         availabilitySnapshot,
+        routineSnapshot,
         reservationSnapshot,
       ] =
         await Promise.all([
@@ -2709,6 +2773,7 @@ export function createServiceRequestRepository({
           transaction.get(operationalReference),
           transaction.get(profileReference),
           transaction.get(availabilityReference),
+        transaction.get(doc(firestore, 'professionalAvailability', professionalId)),
           transaction.get(reservationReference),
         ])
 
@@ -2740,6 +2805,7 @@ export function createServiceRequestRepository({
           operationalSnapshot.data(),
           profileSnapshot.data(),
           availabilitySnapshot.data(),
+          routineSnapshot.data(),
           reservationSnapshot.exists(),
           false,
           now(),

@@ -18,18 +18,20 @@ import {
   WifiOff,
   XCircle,
 } from 'lucide-react'
+import { domAnimation, LazyMotion, useReducedMotion } from 'motion/react'
+import * as m from 'motion/react-m'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { ClientLayout } from '../../../components/layout/ClientLayout'
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert'
 import { ActivityTimeline, type ActivityItem } from '../../../components/ui/activity-timeline'
-import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
 import { EmptyState } from '../../../components/ui/empty-state'
 import { Skeleton } from '../../../components/ui/skeleton'
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle'
+import { useServiceMinute } from '../../../hooks/use-service-today'
 import { SERVICE_PERIOD_DEFINITIONS } from '../../../services/service-period-policy'
 import { serviceRequestService } from '../../../services/service-request.service'
 import type { ServiceReport } from '../../../types/service-report'
@@ -47,13 +49,35 @@ import { formatCalendarDate, formatServiceHours } from '../../../utils/service-d
 import { ClientServiceReports } from '../../service-reports/components/ClientServiceReports'
 import {
   clientRequestStatus,
-  clientRequestStatusVariant,
+  hasExpiredAcceptance,
   requestGuidance,
 } from '../client-request-display'
 import { ClientRequestCard } from '../components/ClientRequestCard'
 import { ConfirmedProfessionalCard } from '../components/ConfirmedProfessionalCard'
+import { cn } from '../../../utils/cn'
 
 const PAGE_SIZE = 10
+const progressSteps = [
+  { status: 'OPEN', label: 'Procura' },
+  { status: 'ASSIGNED', label: 'Profissional confirmado' },
+  { status: 'IN_PROGRESS', label: 'Atendimento iniciado' },
+  { status: 'COMPLETED', label: 'Conclusão informada' },
+] as const
+
+function RequestProgress({ status, paused }: { status: ClientRequestTrackingDetails['request']['status']; paused: boolean }) {
+  const current = progressSteps.findIndex((entry) => entry.status === status)
+  if (current < 0) return null
+  return <ol aria-label="Progresso do atendimento" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    {progressSteps.map(({ label }, index) => (
+      <li key={label} aria-current={index === current ? 'step' : undefined}
+        className={cn('flex min-w-0 items-start gap-2 border-t-2 pt-2 text-sm font-medium',
+          index <= current ? (paused ? 'border-warning text-warning' : 'border-primary text-foreground') : 'border-border text-muted-foreground')}>
+        {index < current ? <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" /> : null}
+        {paused && index === current ? 'Procura encerrada' : label}
+      </li>
+    ))}
+  </ol>
+}
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
@@ -267,6 +291,8 @@ function RequestDetails({
   userId?: string
   catalogState: ReturnType<typeof useCatalog>
 }) {
+  const reducedMotion = useReducedMotion()
+  const serviceMinute = useServiceMinute()
   const [details, setDetails] = useState<ClientRequestTrackingDetails | null>(null)
   const [reports, setReports] = useState<ServiceReport[]>([])
   const [loading, setLoading] = useState(true)
@@ -335,29 +361,51 @@ function RequestDetails({
     && (request.status === 'ASSIGNED' || request.status === 'IN_PROGRESS' || request.status === 'COMPLETED')
     ? details.currentProfessional
     : null
-  const guidance = requestGuidance(request)
-  const canEdit = request.status === 'OPEN'
-  const canCancel = request.status === 'OPEN' || request.status === 'ASSIGNED'
+  const now = new Date(serviceMinute)
+  const guidance = requestGuidance(request, now)
+  const paused = hasExpiredAcceptance(request, now)
+  const canEdit = !fromCache && request.status === 'OPEN'
+  const canCancel = !fromCache && (request.status === 'OPEN' || request.status === 'ASSIGNED') && request.periodStartAt.getTime() > now.getTime()
+  const nextStep = guidance ?? {
+    OPEN: '',
+    ASSIGNED: 'Consulte o profissional confirmado e os dados do atendimento abaixo.',
+    IN_PROGRESS: 'Acompanhe o pedido até o profissional registrar a conclusão.',
+    COMPLETED: 'Consulte o histórico ou registre um relato se precisar de ajuda.',
+    CANCELLED: 'A procura foi encerrada. Você pode fazer uma nova solicitação quando precisar.',
+  }[request.status]
 
   return (
     <div className="grid gap-6">
       <Button asChild variant="ghost" className="w-fit"><Link to="/cliente/pedidos"><ArrowLeft aria-hidden="true" />Meus pedidos</Link></Button>
       {fromCache ? <Alert variant="warning"><WifiOff aria-hidden="true" /><AlertTitle>Dados salvos no dispositivo</AlertTitle><AlertDescription>Este estado pode estar desatualizado e não confirma a situação atual. As alterações mais recentes aparecerão quando a conexão for restabelecida.</AlertDescription></Alert> : null}
       <Card>
+        <CardContent className="space-y-5 pt-5 sm:pt-6">
+          <div aria-live="polite">
+            <LazyMotion features={domAnimation}>
+              <m.div key={`${request.status}:${request.round}:${paused}:${fromCache}`}
+                initial={reducedMotion || fromCache ? false : { opacity: 0.8, y: 3 }}
+                animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
+                <h2 className="text-2xl font-bold tracking-tight">{fromCache ? 'Estado salvo' : clientRequestStatus(request)}</h2>
+                <p className="mt-2 max-w-[64ch] leading-relaxed text-muted-foreground">{fromCache ? clientRequestStatus(request) : nextStep}</p>
+              </m.div>
+            </LazyMotion>
+          </div>
+          {fromCache ? null : <RequestProgress status={request.status} paused={paused} />}
+          {canEdit || canCancel ? <div className="flex flex-wrap gap-2">{canEdit ? <Button asChild><Link to={`/cliente/solicitar?pedido=${encodeURIComponent(request.requestId)}&acao=editar`}><Pencil aria-hidden="true" />{paused ? 'Editar data do pedido' : 'Editar'}</Link></Button> : null}{canCancel ? <Button asChild variant="outline"><Link to={`/cliente/solicitar?pedido=${encodeURIComponent(request.requestId)}&acao=cancelar`}><XCircle aria-hidden="true" />Cancelar pedido</Link></Button> : null}</div> : null}
+        </CardContent>
+      </Card>
+      <Card>
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Pedido #{request.requestId.slice(-8)}</p><CardTitle className="mt-1">{specialtyName(request.specialtyId, catalogState)}</CardTitle></div>
-            {fromCache ? <Badge variant="outline"><WifiOff aria-hidden="true" className="size-3.5" />Estado salvo</Badge> : <Badge variant={clientRequestStatusVariant(request)}>{clientRequestStatus(request)}</Badge>}
           </div>
         </CardHeader>
         <CardContent className="grid gap-5">
-          <dl className="grid gap-4 text-sm sm:grid-cols-2">
+          <dl className="grid gap-4 sm:grid-cols-2">
             <div className="flex gap-3"><CalendarDays aria-hidden="true" className="size-5 shrink-0 text-primary" /><div><dt className="font-semibold">Data</dt><dd className="mt-1 text-muted-foreground">{formatCalendarDate(request.serviceDate)}</dd></div></div>
             <div className="flex gap-3"><Clock3 aria-hidden="true" className="size-5 shrink-0 text-primary" /><div><dt className="font-semibold">Período</dt><dd className="mt-1 text-muted-foreground">{SERVICE_PERIOD_DEFINITIONS[request.period].label} · {formatServiceHours(request.period)}</dd></div></div>
           </dl>
           <div><h3 className="font-semibold">Descrição</h3><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{privateData.notes}</p></div>
-          {guidance ? <Alert variant="warning"><Clock3 aria-hidden="true" /><AlertTitle>Sobre a confirmação</AlertTitle><AlertDescription>{guidance}</AlertDescription></Alert> : null}
-          {canEdit || canCancel ? <div className="flex flex-wrap gap-2">{canEdit ? <Button asChild variant="outline"><Link to={`/cliente/solicitar?pedido=${encodeURIComponent(request.requestId)}&acao=editar`}><Pencil aria-hidden="true" />Editar</Link></Button> : null}{canCancel ? <Button asChild variant="outline"><Link to={`/cliente/solicitar?pedido=${encodeURIComponent(request.requestId)}&acao=cancelar`}><XCircle aria-hidden="true" />Cancelar pedido</Link></Button> : null}</div> : null}
         </CardContent>
       </Card>
 
@@ -368,7 +416,7 @@ function RequestDetails({
       ) : null}
 
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><History aria-hidden="true" className="size-5" />Linha do tempo</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><History aria-hidden="true" className="size-5" />Histórico do pedido</CardTitle></CardHeader>
         <CardContent><ActivityTimeline items={timeline} empty="O histórico aparecerá aqui." /></CardContent>
       </Card>
 

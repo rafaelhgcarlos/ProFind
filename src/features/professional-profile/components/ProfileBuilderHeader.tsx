@@ -71,8 +71,8 @@ export function ProfileBuilderHeader({
     <section aria-labelledby="profile-builder-title" className="min-w-0 max-w-full overflow-hidden rounded-xl border bg-card p-5 shadow-soft sm:p-6">
       <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)_auto] 2xl:items-center">
         <div className="flex min-w-0 items-center gap-4">
-          <Avatar className="size-16 border border-primary/20">
-            {avatarUrl ? <AvatarImage src={avatarUrl} alt="" /> : null}
+          <Avatar className="size-16 shrink-0 border sm:size-20">
+            {avatarUrl ? <AvatarImage src={avatarUrl} alt="" className="object-[center_38%]" /> : null}
             <AvatarFallback>{initialsFor(name)}</AvatarFallback>
           </Avatar>
           <div className="min-w-0 flex-1">
@@ -88,7 +88,7 @@ export function ProfileBuilderHeader({
         </div>
 
         <div className="min-w-0 max-w-full 2xl:px-4">
-          <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="font-medium">Perfil {completion}% completo</span>
             <span className="text-muted-foreground">{completion === 100 ? 'Pronto para enviar' : 'Continue preenchendo'}</span>
           </div>

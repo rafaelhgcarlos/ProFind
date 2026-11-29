@@ -62,6 +62,9 @@ vi.mock('../../../services/professional-review.service', () => ({
 }))
 
 vi.mock('../../auth/use-auth', () => ({ useAuth: vi.fn() }))
+vi.mock('../../../services/professional-availability.service', () => ({
+  professionalAvailabilityService: { loadRoutine: vi.fn().mockResolvedValue(null) },
+}))
 vi.mock('../../home/use-catalog', () => ({ useCatalog: vi.fn() }))
 vi.mock('../../onboarding/use-profile', () => ({ useProfile: vi.fn() }))
 

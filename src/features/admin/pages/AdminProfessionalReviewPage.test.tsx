@@ -206,9 +206,10 @@ describe('AdminProfessionalReviewPage', () => {
     expect(screen.getByRole('button', { name: 'Aprovar cadastro' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Ampliar Instalação concluída' }))
-    expect(screen.getByRole('dialog')).toHaveTextContent('Portfólio 1')
+    const viewer = await screen.findByRole('dialog', { name: 'Visualizador de imagens' })
+    expect(viewer).toHaveTextContent('Portfólio 1')
     expect(screen.getByText('2 de 2')).toBeInTheDocument()
-    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Fechar' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 

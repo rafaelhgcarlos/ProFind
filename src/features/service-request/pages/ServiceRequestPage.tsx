@@ -1,30 +1,28 @@
 import {
   ArrowLeft,
-  CalendarDays,
   CheckCircle2,
   CircleAlert,
-  Clock3,
   LoaderCircle,
   LockKeyhole,
-  MapPin,
   RotateCcw,
   Send,
-  Wrench,
 } from 'lucide-react'
+import { domAnimation, LazyMotion, useReducedMotion } from 'motion/react'
+import * as m from 'motion/react-m'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { ClientLayout } from '../../../components/layout/ClientLayout'
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert'
-import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { ConfirmationDialog } from '../../../components/ui/confirmation-dialog'
+import { CalendarField } from '../../../components/ui/calendar-field'
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from '../../../components/ui/card'
 import { Input } from '../../../components/ui/input'
 import { Label } from '../../../components/ui/label'
@@ -33,6 +31,7 @@ import { RadioGroup, RadioGroupItem } from '../../../components/ui/radio-group'
 import { Skeleton } from '../../../components/ui/skeleton'
 import { Textarea } from '../../../components/ui/textarea'
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle'
+import { useServiceMinute } from '../../../hooks/use-service-today'
 import { listMunicipalitiesByState } from '../../../services/ibge-localities.service'
 import {
   formatPostalCode,
@@ -43,9 +42,8 @@ import {
 } from '../../../services/postal-code.service'
 import { serviceRequestService } from '../../../services/service-request.service'
 import {
-  MAX_SCHEDULING_HORIZON_DAYS,
+  availabilityDateBounds,
   SERVICE_PERIOD_DEFINITIONS,
-  serviceDateInTimeZone,
 } from '../../../services/service-period-policy'
 import { formatCalendarDate, formatServiceHours } from '../../../utils/service-date-display'
 import {
@@ -62,6 +60,8 @@ import { useCatalog } from '../../home/use-catalog'
 import { ModeSwitcher } from '../../onboarding/components/ModeSwitcher'
 import { ClientServiceReports } from '../../service-reports/components/ClientServiceReports'
 import { useProfile } from '../../onboarding/use-profile'
+import { cn } from '../../../utils/cn'
+import { requestStepNames, schedulingError, validateRequestStep } from '../request-step-validation'
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   return message ? <p id={id} className="text-sm text-destructive">{message}</p> : null
@@ -145,22 +145,45 @@ function requestErrorMessage(error: unknown) {
 }
 
 export function ServiceRequestPage() {
-  useDocumentTitle('Solicitar serviço — ProFind')
   const { user } = useAuth()
+  const [searchParams] = useSearchParams()
+  return <ServiceRequestFlow
+    key={`${user?.uid ?? ''}:${searchParams.get('pedido') ?? ''}`}
+    userId={user?.uid}
+    searchParams={searchParams}
+  />
+}
+
+function ServiceRequestFlow({ userId, searchParams }: { userId?: string; searchParams: URLSearchParams }) {
+  useDocumentTitle('Solicitar serviço — ProFind')
   const { profile, clientProfile, clientProfileReadiness } = useProfile()
   const catalogState = useCatalog()
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
   const requestedSpecialty = searchParams.get('specialty') ?? ''
   const recoveredRequestId = searchParams.get('pedido') ?? ''
   const requestedAction = searchParams.get('acao') ?? ''
-  const [draft, setDraft] = useState<RequestDraft>(() => loadDraft(user?.uid))
+  const [initialDraft] = useState(() => loadDraft(userId))
+  const { control, getValues, setValue, setError, clearErrors, formState: { errors } } =
+    useForm<{ draft: RequestDraft; fields: Record<string, string> }>({ defaultValues: { draft: initialDraft } })
+  const draft = useWatch({ control, name: 'draft' })
+  function setDraft(next: RequestDraft | ((previous: RequestDraft) => RequestDraft)) {
+    setValue('draft', typeof next === 'function' ? next(getValues('draft')) : next)
+  }
+  const [step, setStep] = useState(0)
+  const [editingReview, setEditingReview] = useState(false)
+  const reducedMotion = useReducedMotion()
+  const stepContent = useRef<HTMLDivElement>(null)
+  const submissionFeedback = useRef<HTMLDivElement>(null)
+  const submittingRef = useRef(false)
   const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [confirmed, setConfirmed] = useState<ServiceRequestSummary | null>(null)
   const [requestDetails, setRequestDetails] = useState<OwnServiceRequestDetails | null>(null)
   const [editingRequest, setEditingRequest] = useState<ServiceRequestSummary | null>(null)
   const [recovering, setRecovering] = useState(Boolean(recoveredRequestId))
+  const [recoveryError, setRecoveryError] = useState('')
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0)
+  const [fromCache, setFromCache] = useState(false)
   const [confirmCancellation, setConfirmCancellation] = useState(false)
   const cancelOrderTrigger = useRef<HTMLButtonElement>(null)
   const backToHome = useRef<HTMLAnchorElement>(null)
@@ -176,54 +199,37 @@ export function ServiceRequestPage() {
   const postalCodeCache = useRef(new Map<string, PostalCodeResult>())
   const autofilledAddress = useRef<AutofilledAddress | null>(null)
   const handledRequestedAction = useRef('')
-  const [validateFields, setValidateFields] = useState(false)
-  const [loadedAt] = useState(() => new Date())
-  const [schedulingBounds] = useState(() => {
-    const now = new Date()
-    return {
-      today: serviceDateInTimeZone(now),
-      maxDate: serviceDateInTimeZone(
-        new Date(now.getTime() + MAX_SCHEDULING_HORIZON_DAYS * 24 * 60 * 60_000),
-      ),
+  const serviceMinute = useServiceMinute()
+  const now = new Date(serviceMinute)
+  const schedulingBounds = availabilityDateBounds(now)
+
+  useEffect(() => {
+    if (!userId || recoveredRequestId) return
+    try {
+      window.localStorage.setItem(draftStorageKey(userId), JSON.stringify(draft))
+    } catch {
+      // O formulário continua editável quando o navegador bloqueia o armazenamento.
     }
-  })
+  }, [draft, recoveredRequestId, userId])
 
   useEffect(() => {
-    if (!user?.uid || recoveredRequestId) return
-    window.localStorage.setItem(draftStorageKey(user.uid), JSON.stringify(draft))
-  }, [draft, recoveredRequestId, user?.uid])
-
-  useEffect(() => {
-    if (!user?.uid || !recoveredRequestId || editingRequest) return
+    if (!userId || !recoveredRequestId || editingRequest) return
     return serviceRequestService.subscribeOwnRequestDetails({
       requestId: recoveredRequestId,
       onDetails(snapshot) {
         setRequestDetails(snapshot.details)
         setConfirmed(snapshot.details.request)
-        setSubmitError('')
+        setFromCache(snapshot.fromCache)
+        setRecoveryError('')
         setRecovering(false)
       },
       onError(error) {
-        setSubmitError(requestErrorMessage(error))
+        setFromCache(true)
+        setRecoveryError(requestErrorMessage(error))
         setRecovering(false)
       },
     })
-  }, [editingRequest, recoveredRequestId, user?.uid])
-
-  useEffect(() => {
-    if (!confirmed || !requestDetails || !requestedAction) return
-    const actionKey = `${confirmed.requestId}:${requestedAction}`
-    if (handledRequestedAction.current === actionKey) return
-    handledRequestedAction.current = actionKey
-    queueMicrotask(() => {
-      if (requestedAction === 'editar') beginEdit()
-      if (requestedAction === 'cancelar' && ['OPEN', 'ASSIGNED'].includes(confirmed.status)) {
-        setConfirmCancellation(true)
-      }
-    })
-  // `beginEdit` intentionally consumes the confirmed snapshot captured above.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [confirmed, requestDetails, requestedAction])
+  }, [editingRequest, recoveredRequestId, recoveryAttempt, userId])
 
   const categories = catalogState.status === 'ready' ? catalogState.catalog.categories : []
   const requestedCatalogSpecialty =
@@ -255,12 +261,12 @@ export function ServiceRequestPage() {
     catalogState.status === 'ready'
       ? catalogState.catalog.specialties.find((item) => item.id === selectedSpecialtyId)
       : undefined
-  const periodLabel = draft.period
-    ? SERVICE_PERIOD_DEFINITIONS[draft.period].label
-    : 'Não informado'
+  const periodLabel = draft.period && SERVICE_PERIOD_DEFINITIONS[draft.period]
+    ? `${SERVICE_PERIOD_DEFINITIONS[draft.period].label} · ${formatServiceHours(draft.period)}`
+    : 'A definir'
   const addressSummary = useMemo(
     () =>
-      [draft.street, draft.number, draft.neighborhood, draft.municipality?.city, draft.stateCode]
+      [draft.street, draft.number, draft.complement, draft.neighborhood, draft.municipality?.city, draft.stateCode, draft.postalCode]
         .filter(Boolean)
         .join(', ') || 'Não informado',
     [draft],
@@ -279,6 +285,16 @@ export function ServiceRequestPage() {
         : {}),
       [field]: value,
     }))
+    setSubmitError('')
+  }
+
+  function updateServiceDate(date: string) {
+    setDraft((current) => ({
+      ...current,
+      serviceDate: date,
+      period: current.period && date && !schedulingError(date, current.period) ? current.period : '',
+    }))
+    clearErrors(['fields.date', 'fields.period'])
     setSubmitError('')
   }
 
@@ -462,44 +478,87 @@ export function ServiceRequestPage() {
     setEditingRequest(confirmed)
     setConfirmed(null)
     setSubmitError('')
+    clearErrors()
+    setEditingReview(false)
+    changeStep(0)
   }
 
-  const fieldErrors: Record<string, string> = {}
-  if (validateFields) {
-    if (!selectedCategoryId) fieldErrors.category = 'Escolha uma categoria.'
-    if (!selectedSpecialtyId) fieldErrors.specialty = 'Escolha uma especialidade.'
-    if (draft.description.trim().length < 10) fieldErrors.description = 'Descreva o trabalho em pelo menos 10 caracteres.'
-    if (normalizePostalCode(draft.postalCode).length !== 8) fieldErrors.postal = 'Informe os oito dígitos do CEP.'
-    if (!draft.stateCode) fieldErrors.state = 'Selecione o estado.'
-    if (!draft.municipality) fieldErrors.city = 'Selecione o município na lista.'
-    if (!draft.street.trim()) fieldErrors.street = 'Informe o logradouro.'
-    if (!draft.number.trim()) fieldErrors.number = 'Informe o número do local.'
-    if (!draft.neighborhood.trim()) fieldErrors.neighborhood = 'Informe o bairro.'
-    if (!draft.serviceDate || draft.serviceDate < schedulingBounds.today || draft.serviceDate > schedulingBounds.maxDate) fieldErrors.date = 'Escolha uma data no intervalo disponível.'
-    if (!draft.period) fieldErrors.period = 'Selecione um período.'
+  const fieldErrors = Object.fromEntries(
+    Object.entries(errors.fields ?? {}).map(([field, error]) => [field, error?.message]),
+  )
+
+  function changeStep(next: number, focusSelector = '#request-step-heading') {
+    setStep(next)
+    requestAnimationFrame(() => {
+      const content = stepContent.current
+      const target = content?.querySelector<HTMLElement>(focusSelector)
+        ?? content?.querySelector<HTMLElement>('#request-date')
+        ?? content?.querySelector<HTMLElement>('#request-step-heading')
+      target?.focus()
+    })
   }
+
+  function validateStep(index: number) {
+    clearErrors()
+    const issues = validateRequestStep(index, {
+      category: selectedCategory?.id ?? '',
+      specialty: selectedSpecialty?.categoryId === selectedCategoryId ? selectedSpecialty?.id ?? '' : '',
+      description: draft.description,
+      postal: draft.postalCode,
+      state: draft.stateCode,
+      city: draft.municipality?.ibgeCode ?? '',
+      street: draft.street,
+      number: draft.number,
+      neighborhood: draft.neighborhood,
+      complement: draft.complement,
+      date: draft.serviceDate,
+      period: draft.period,
+    })
+    if (!issues.length) return true
+    for (const issue of issues) {
+      setError(`fields.${String(issue.path[0])}`, { type: 'validation', message: issue.message })
+    }
+    const field = issues[0].path[0]
+    const selector = field === 'period'
+      ? '[role="radio"]:not(:disabled)'
+      : field === 'postal' ? '#request-postal-code' : `#request-${String(field)}`
+    changeStep(index, selector)
+    return false
+  }
+
+  useEffect(() => {
+    if (!confirmed || !requestDetails || !requestedAction || fromCache) return
+    const actionKey = `${confirmed.requestId}:${requestedAction}`
+    if (handledRequestedAction.current === actionKey) return
+    handledRequestedAction.current = actionKey
+    queueMicrotask(() => {
+      if (requestedAction === 'editar') beginEdit()
+      if (requestedAction === 'cancelar' && ['OPEN', 'ASSIGNED'].includes(confirmed.status) && confirmed.periodStartAt.getTime() > Date.now()) {
+        setConfirmCancellation(true)
+      }
+    })
+    // The action is consumed once for each confirmed request and URL action.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmed, fromCache, requestDetails, requestedAction])
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting) return
+    if (submittingRef.current) return
+    if (step < 3) {
+      if (validateStep(step)) {
+        setSubmitError('')
+        changeStep(editingReview ? 3 : step + 1)
+        setEditingReview(false)
+      }
+      return
+    }
     if (!clientProfileReadiness?.isComplete) {
       setSubmitError('Complete seu perfil de cliente antes de enviar a solicitação.')
       return
     }
-    const form = event.currentTarget
-    setValidateFields(true)
-    const invalidField = form.querySelector<HTMLElement>(':is(input,select,textarea):invalid:not(:disabled)')
-    if (invalidField || !draft.period || !draft.municipality || draft.description.trim().length < 10 ||
-      normalizePostalCode(draft.postalCode).length !== 8 || !draft.street.trim() || !draft.number.trim() || !draft.neighborhood.trim()) {
-      setSubmitError('Revise os campos indicados antes de enviar.')
-      requestAnimationFrame(() => {
-        const firstError = form.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled):not([role="radiogroup"])')
-        const target = firstError ?? invalidField ?? form.querySelector<HTMLElement>('[role="radio"]')
-        target?.focus()
-      })
-      return
-    }
+    if (![0, 1, 2].every(validateStep) || !draft.municipality || !draft.period) return
 
+    submittingRef.current = true
     setSubmitting(true)
     setSubmitError('')
     try {
@@ -527,8 +586,16 @@ export function ServiceRequestPage() {
             expectedRound: editingRequest.round,
           })
         : await serviceRequestService.createRequest(payload)
-      if (!editingRequest && user?.uid) {
-        window.localStorage.removeItem(draftStorageKey(user.uid))
+      if (!editingRequest && userId) {
+        try {
+          const key = draftStorageKey(userId)
+          const stored = window.localStorage.getItem(key)
+          if (stored && JSON.parse(stored).operationKey === draft.operationKey) {
+            window.localStorage.removeItem(key)
+          }
+        } catch {
+          // A operação já foi confirmada pela fonte responsável.
+        }
       }
       setRequestDetails({
         request: result.request,
@@ -552,12 +619,14 @@ export function ServiceRequestPage() {
         },
       })
       setConfirmed(result.request)
+      setFromCache(false)
       setEditingRequest(null)
       navigate(`/cliente/solicitar?pedido=${encodeURIComponent(result.request.requestId)}`, {
         replace: true,
       })
     } catch (error) {
       setSubmitError(requestErrorMessage(error))
+      requestAnimationFrame(() => submissionFeedback.current?.focus())
       if (
         editingRequest &&
         error instanceof ServiceRequestError &&
@@ -571,6 +640,7 @@ export function ServiceRequestPage() {
         }
       }
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }
@@ -623,13 +693,34 @@ export function ServiceRequestPage() {
     )
   }
 
+  if (recoveredRequestId && recoveryError && !confirmed && !editingRequest) {
+    return (
+      <ClientLayout pageTitle="Solicitar serviço" contextSwitcher={<ModeSwitcher />}>
+        <div className="mx-auto max-w-2xl space-y-4">
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden="true" />
+            <AlertTitle>Não foi possível abrir o pedido</AlertTitle>
+            <AlertDescription>{recoveryError}</AlertDescription>
+          </Alert>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => {
+              setRecovering(true)
+              setRecoveryAttempt((value) => value + 1)
+            }}>Tentar novamente</Button>
+            <Button asChild variant="outline"><Link to="/cliente/pedidos">Meus pedidos</Link></Button>
+          </div>
+        </div>
+      </ClientLayout>
+    )
+  }
+
   if (confirmed) {
     const isOpen = confirmed.status === 'OPEN'
-    const isExpired = isOpen && confirmed.acceptUntil.getTime() <= loadedAt.getTime()
+    const isExpired = isOpen && confirmed.acceptUntil.getTime() <= serviceMinute
     const isReplacement = isOpen && confirmed.reopenReason !== null
     const isAdminReopen = confirmed.reopenReason === 'ADMIN_INTERVENTION'
     const isAssigned = confirmed.status === 'ASSIGNED'
-    const canCancel = isOpen || isAssigned
+    const canCancel = !fromCache && (isOpen || isAssigned) && confirmed.periodStartAt?.getTime() > serviceMinute
     const statusTitle = isReplacement && isExpired
       ? 'Substituição pendente'
       : isReplacement
@@ -648,13 +739,15 @@ export function ServiceRequestPage() {
     return (
       <ClientLayout pageTitle="Solicitar serviço" contextSwitcher={<ModeSwitcher />}>
         <Card className="mx-auto max-w-2xl overflow-hidden">
-          <div className="bg-brand-panel px-5 py-8 text-brand-panel-foreground sm:px-8">
-            <CheckCircle2 className="size-10" aria-hidden="true" />
+          <div className={cn('border-b px-5 py-6 sm:px-8', isExpired || fromCache ? 'bg-warning/10' : 'bg-surface-tint')} aria-live="polite">
+            {fromCache || isExpired || confirmed.status === 'CANCELLED'
+              ? <CircleAlert className="size-7 text-muted-foreground" aria-hidden="true" />
+              : <CheckCircle2 className="size-7 text-primary" aria-hidden="true" />}
             <h2 className="mt-4 text-2xl font-bold tracking-tight">
-              {statusTitle}
+              {fromCache ? 'Último estado salvo' : statusTitle}
             </h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-brand-panel-foreground/80">
-              {isReplacement && isExpired
+            <p className="mt-2 max-w-xl leading-6 text-muted-foreground">
+              {fromCache ? statusTitle : isReplacement && isExpired
                 ? isAdminReopen
                   ? 'A administração reabriu o pedido, mas o prazo de novos aceites terminou. O caso continua pendente sem substituto confirmado.'
                   : 'O profissional cancelou após o prazo de novos aceites. O pedido continua aberto para intervenção ou reagendamento, sem confirmação de substituto.'
@@ -676,6 +769,12 @@ export function ServiceRequestPage() {
             </p>
           </div>
           <CardContent className="space-y-5 pt-6">
+            {fromCache ? (
+              <Alert variant="warning"><CircleAlert aria-hidden="true" /><AlertTitle>Dados salvos no dispositivo</AlertTitle><AlertDescription>
+                <p>{recoveryError || 'Conecte-se para confirmar o estado atual do pedido.'}</p>
+                {recoveryError ? <Button type="button" variant="outline" className="mt-3" onClick={() => setRecoveryAttempt((value) => value + 1)}>Atualizar pedido</Button> : null}
+              </AlertDescription></Alert>
+            ) : null}
             <div className="grid gap-4 rounded-lg border bg-surface-tint p-4 sm:grid-cols-2">
               <div>
                 <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Data</p>
@@ -689,7 +788,6 @@ export function ServiceRequestPage() {
             <p className="text-sm leading-6 text-muted-foreground">
               Código do pedido: <span className="font-mono text-foreground">{confirmed.requestId}</span>
             </p>
-            <ClientServiceReports requestId={confirmed.requestId} />
             {cancellationError && !confirmCancellation ? (
               <Alert variant="destructive" role="alert">
                 <CircleAlert aria-hidden="true" />
@@ -708,11 +806,14 @@ export function ServiceRequestPage() {
               onCancel={() => setConfirmCancellation(false)}
               onConfirm={() => void cancelRequest()}
             />
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col flex-wrap gap-2 sm:flex-row">
+              <Button asChild>
+                <Link to={`/cliente/pedidos/${encodeURIComponent(confirmed.requestId)}`}>Acompanhar pedido</Link>
+              </Button>
               <Button asChild variant="outline">
                 <Link ref={backToHome} to="/cliente">Voltar ao início</Link>
               </Button>
-              {isOpen && requestDetails ? (
+              {isOpen && requestDetails && !fromCache ? (
                 <Button type="button" variant="outline" onClick={beginEdit}>
                   Editar solicitação
                 </Button>
@@ -723,6 +824,7 @@ export function ServiceRequestPage() {
                 </Button>
               ) : null}
             </div>
+            <ClientServiceReports requestId={confirmed.requestId} />
           </CardContent>
         </Card>
       </ClientLayout>
@@ -747,6 +849,7 @@ export function ServiceRequestPage() {
               variant="ghost"
               size="sm"
               className="-ml-3"
+              disabled={submitting}
               onClick={() => {
                 setConfirmed(requestDetails?.request ?? editingRequest)
                 setEditingRequest(null)
@@ -793,13 +896,25 @@ export function ServiceRequestPage() {
           </Alert>
         ) : null}
 
-        <form onSubmit={submit} noValidate className="@container grid min-w-0 gap-6">
-          <div className="grid min-w-0 gap-6 @min-[55rem]:grid-cols-[minmax(0,1fr)_20rem] @min-[55rem]:items-start">
-          <div className="grid min-w-0 gap-6">
-            <Card>
+        <form onSubmit={submit} noValidate className="@container">
+          <ol aria-label="Etapas da solicitação" className="mb-5 grid grid-cols-4 gap-2 sm:gap-4">
+            {requestStepNames.map((name, index) => (
+              <li key={name} aria-current={index === step ? 'step' : undefined}
+                className={cn('min-w-0 border-t-4 pt-2 text-sm font-semibold', index <= step ? 'border-primary' : 'border-border text-muted-foreground')}>
+                <span className="sr-only sm:not-sr-only">{name}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="mb-3 text-sm font-medium text-muted-foreground">Etapa {step + 1} de {requestStepNames.length}<span className="sm:hidden"> · {requestStepNames[step]}</span></p>
+          <div className={cn('grid min-w-0 gap-6', step < 3 && '@min-[52rem]:grid-cols-[minmax(0,1fr)_18rem] @min-[52rem]:items-start')}>
+          <div className="grid min-w-0 max-w-3xl gap-4">
+          <LazyMotion features={domAnimation}>
+          <m.div key={step} ref={stepContent}
+            initial={reducedMotion ? false : { opacity: 0.85, y: 4 }}
+            animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
+            {step === 0 ? <Card>
               <CardHeader>
-                <Badge variant="secondary" className="w-fit"><Wrench aria-hidden="true" /> Seção 1 de 4 · Serviço</Badge>
-                <CardTitle>Qual serviço você precisa?</CardTitle>
+                <h2 id="request-step-heading" tabIndex={-1} className="text-xl font-bold tracking-tight">Qual serviço você precisa?</h2>
                 <CardDescription>Escolha uma única especialidade do catálogo ativo.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-5">
@@ -866,12 +981,11 @@ export function ServiceRequestPage() {
                   </p>
                 </div>
               </CardContent>
-            </Card>
+            </Card> : null}
 
-            <Card>
+            {step === 1 ? <Card>
               <CardHeader>
-                <Badge variant="secondary" className="w-fit"><MapPin aria-hidden="true" /> Seção 2 de 4 · Local do serviço</Badge>
-                <CardTitle>Onde será o atendimento?</CardTitle>
+                <h2 id="request-step-heading" tabIndex={-1} className="text-xl font-bold tracking-tight">Onde será o atendimento?</h2>
                 <CardDescription>O endereço fica privado e pertence somente a esta solicitação.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-5">
@@ -978,77 +1092,94 @@ export function ServiceRequestPage() {
                   <div className="space-y-2"><Label htmlFor="request-number">Número *</Label><Input id="request-number" required maxLength={30} value={draft.number} aria-invalid={Boolean(fieldErrors.number)} aria-describedby={fieldErrors.number ? 'request-error-number' : undefined} onChange={(event) => update('number', event.target.value)} /><FieldError id="request-error-number" message={fieldErrors.number} /></div>
                 </div>
                 <div className="space-y-2"><Label htmlFor="request-neighborhood">Bairro *</Label><Input id="request-neighborhood" required maxLength={120} value={draft.neighborhood} aria-invalid={Boolean(fieldErrors.neighborhood)} aria-describedby={fieldErrors.neighborhood ? 'request-error-neighborhood' : undefined} onChange={(event) => update('neighborhood', event.target.value)} /><FieldError id="request-error-neighborhood" message={fieldErrors.neighborhood} /></div>
-                <div className="space-y-2"><Label htmlFor="request-complement">Complemento <span className="text-muted-foreground">(opcional)</span></Label><Input id="request-complement" maxLength={120} value={draft.complement} onChange={(event) => update('complement', event.target.value)} /></div>
+                <div className="space-y-2"><Label htmlFor="request-complement">Complemento <span className="text-muted-foreground">(opcional)</span></Label><Input id="request-complement" maxLength={120} value={draft.complement} aria-invalid={Boolean(fieldErrors.complement)} aria-describedby={fieldErrors.complement ? 'request-error-complement' : undefined} onChange={(event) => update('complement', event.target.value)} /><FieldError id="request-error-complement" message={fieldErrors.complement} /></div>
               </CardContent>
-            </Card>
+            </Card> : null}
 
-            <Card>
+            {step === 2 ? <Card>
               <CardHeader>
-                <Badge variant="secondary" className="w-fit"><CalendarDays aria-hidden="true" /> Seção 3 de 4 · Data e período</Badge>
-                <CardTitle>Quando você precisa?</CardTitle>
-                <CardDescription>Escolha uma data em até 90 dias e um único período.</CardDescription>
+                <h2 id="request-step-heading" tabIndex={-1} className="text-xl font-bold tracking-tight">Quando você precisa?</h2>
+                <CardDescription>Escolha uma data e um período no horário de São Paulo. O atendimento depende de um aceite.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-5">
                 <div className="max-w-sm space-y-2">
                   <Label htmlFor="request-date">Data *</Label>
-                  <Input id="request-date" type="date" required min={schedulingBounds.today} max={schedulingBounds.maxDate} value={draft.serviceDate} aria-invalid={Boolean(fieldErrors.date)} aria-describedby={fieldErrors.date ? 'request-error-date' : undefined} onChange={(event) => update('serviceDate', event.target.value)} />
+                  <CalendarField id="request-date" required min={schedulingBounds.min} max={schedulingBounds.max} value={draft.serviceDate} aria-invalid={Boolean(fieldErrors.date)} aria-describedby={fieldErrors.date ? 'request-error-date' : undefined}
+                    disabledDay={(date) => periods.every(([period]) => Boolean(schedulingError(date, period, now)))}
+                    onValueChange={updateServiceDate} />
                   <FieldError id="request-error-date" message={fieldErrors.date} />
                 </div>
                 <fieldset>
                   <legend className="text-sm font-medium">Período *</legend>
                   <RadioGroup value={draft.period} onValueChange={(value) => update('period', value as ServicePeriod)} className="mt-3 grid sm:grid-cols-3" aria-invalid={Boolean(fieldErrors.period)} aria-describedby={fieldErrors.period ? 'request-error-period' : undefined}>
-                    {periods.map(([value, definition]) => (
-                      <Label key={value} htmlFor={`period-${value}`} className="flex min-h-16 cursor-pointer items-center gap-3 rounded-md border bg-background p-3 hover:border-primary/50 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent/40">
-                        <RadioGroupItem id={`period-${value}`} value={value} />
-                        <span><span className="block font-semibold">{definition.label}</span><span className="text-xs text-muted-foreground">{formatServiceHours(value)}</span></span>
+                    {periods.map(([value, definition]) => {
+                      const unavailable = !draft.serviceDate || Boolean(schedulingError(draft.serviceDate, value, now))
+                      return <Label key={value} htmlFor={`period-${value}`} className="flex min-h-16 items-center gap-3 rounded-md border bg-background p-3 has-[:disabled]:bg-muted has-[:disabled]:text-muted-foreground has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent/40">
+                        <RadioGroupItem id={`period-${value}`} value={value} disabled={unavailable} />
+                        <span><span className="block font-semibold">{definition.label}</span><span className="text-sm text-muted-foreground">{formatServiceHours(value)}{unavailable && draft.serviceDate ? ' · Indisponível' : ''}</span></span>
                       </Label>
-                    ))}
+                    })}
                   </RadioGroup>
                   <FieldError id="request-error-period" message={fieldErrors.period} />
                   <p className="mt-2 text-xs text-muted-foreground">O envio encerra 30 minutos antes do início do período.</p>
                 </fieldset>
               </CardContent>
-            </Card>
+            </Card> : null}
 
-            <Card className="border-dashed bg-transparent shadow-none">
+            {step === 3 ? <Card>
               <CardHeader>
-                <Badge variant="secondary" className="w-fit"><CheckCircle2 aria-hidden="true" /> Seção 4 de 4 · Revisão</Badge>
-                <CardTitle>Revise sem perder seus dados</CardTitle>
-                <CardDescription>Os campos continuam disponíveis acima caso você queira corrigir algo.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm leading-6 text-muted-foreground">O ProFind iniciará a procura somente depois que a solicitação for salva com sucesso.</p>
-              </CardContent>
-            </Card>
-          </div>
-
-          <aside className="min-w-0 @min-[55rem]:sticky @min-[55rem]:top-24">
-            <Card>
-              <CardHeader>
-                <CardTitle>Resumo da solicitação</CardTitle>
+                <h2 id="request-step-heading" tabIndex={-1} className="text-xl font-bold tracking-tight">Revise sua solicitação</h2>
                 <CardDescription>Confira os dados antes de {editingRequest ? 'salvar' : 'enviar'}.</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-5">
-                <div><p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Serviço</p><p className="mt-1 break-words font-medium">{selectedSpecialty?.name ?? 'Não informado'}</p><p className="text-sm text-muted-foreground">{selectedCategory?.name}</p></div>
-                <div className="border-t pt-4"><p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Local privado</p><p className="mt-1 break-words text-sm leading-6">{addressSummary}</p></div>
-                <div className="grid grid-cols-2 gap-3 border-t pt-4"><div><p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Data</p><p className="mt-1 text-sm font-medium">{formatCalendarDate(draft.serviceDate, 'short')}</p></div><div><p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Período</p><p className="mt-1 text-sm font-medium">{periodLabel}</p></div></div>
-                {submitError ? (
-                  <Alert variant="destructive" role="alert">
-                    <CircleAlert aria-hidden="true" />
-                    <AlertTitle>Não foi possível enviar</AlertTitle>
-                    <AlertDescription>{submitError}</AlertDescription>
-                  </Alert>
-                ) : null}
-                <Button type="submit" className="w-full" disabled={submitting || catalogState.status !== 'ready' || !clientProfileReadiness?.isComplete || Boolean(editingRequest && editingRequest.status !== 'OPEN')}>
-                  {submitting ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
-                  {submitting
+              <CardContent className="divide-y">
+                {[
+                  { title: 'Serviço', detail: selectedSpecialty?.name, note: draft.description },
+                  { title: 'Endereço privado', detail: addressSummary },
+                  { title: 'Data e período', detail: formatCalendarDate(draft.serviceDate), note: periodLabel },
+                ].map(({ title, detail, note }, index) => (
+                  <div key={title} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0">
+                    <div className="min-w-0 flex-1 basis-36">
+                      <p className="text-sm font-semibold text-muted-foreground">{title}</p>
+                      <p className="mt-1 font-semibold">{detail}</p>
+                      {note ? <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{note}</p> : null}
+                    </div>
+                    <Button type="button" variant="outline" disabled={submitting} onClick={() => {
+                      setEditingReview(true)
+                      changeStep(index)
+                    }} aria-label={`Editar ${title.toLowerCase()}`}>Editar</Button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card> : null}
+          </m.div>
+          </LazyMotion>
+          {submitError ? (
+            <div ref={submissionFeedback} tabIndex={-1} className="rounded-md">
+              <Alert variant="destructive" role="alert">
+                <CircleAlert aria-hidden="true" />
+                <AlertTitle>{editingRequest ? 'Não foi possível salvar' : 'Não foi possível enviar'}</AlertTitle>
+                <AlertDescription>{submitError}</AlertDescription>
+              </Alert>
+            </div>
+          ) : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              {step > 0 && !editingReview ? <Button type="button" variant="outline" disabled={submitting} onClick={() => changeStep(step - 1)}><ArrowLeft aria-hidden="true" />Voltar</Button> : null}
+              <Button type="submit" className="grow sm:grow-0" disabled={submitting || catalogState.status !== 'ready' || (step === 3 && (!clientProfileReadiness?.isComplete || Boolean(editingRequest && editingRequest.status !== 'OPEN')))}>
+                {step === 3 ? (submitting ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />) : null}
+                {step < 3 ? (editingReview ? 'Atualizar revisão' : 'Continuar') : submitting
                     ? editingRequest ? 'Salvando…' : 'Enviando…'
                     : editingRequest ? 'Salvar alterações' : 'Enviar solicitação'}
-                </Button>
-                <p className="flex gap-2 text-xs leading-5 text-muted-foreground"><Clock3 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />Se houver falha, seus dados ficam salvos neste dispositivo para uma nova tentativa.</p>
-              </CardContent>
-            </Card>
-          </aside>
+              </Button>
+            </div>
+          </div>
+          {step < 3 ? <aside aria-label="Resumo da solicitação" className="hidden rounded-lg border bg-card p-5 @min-[52rem]:sticky @min-[52rem]:top-24 @min-[52rem]:block">
+            <h2 className="font-bold">Resumo da solicitação</h2>
+            <dl className="mt-3 divide-y">
+              <div className="py-3"><dt className="text-sm text-muted-foreground">Serviço</dt><dd className="font-medium">{selectedSpecialty?.name ?? 'A definir'}</dd></div>
+              <div className="py-3"><dt className="text-sm text-muted-foreground">Endereço privado</dt><dd className="font-medium">{addressSummary}</dd></div>
+              <div className="pt-3"><dt className="text-sm text-muted-foreground">Data e período</dt><dd className="font-medium">{draft.serviceDate ? `${formatCalendarDate(draft.serviceDate, 'short')} · ${periodLabel}` : 'A definir'}</dd></div>
+            </dl>
+          </aside> : null}
           </div>
         </form>
       </div>

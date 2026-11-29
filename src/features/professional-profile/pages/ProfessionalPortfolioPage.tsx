@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CircleAlert,
   ImagePlus,
+  Maximize2,
   RotateCcw,
   Save,
   Trash2,
@@ -141,15 +142,14 @@ function UploadTaskFeedback({
 }) {
   return (
     <div
-      className="w-full min-w-0 max-w-full space-y-2 rounded-md bg-muted/40 p-3 [contain:inline-size]"
-      aria-live="polite"
+      className="w-full min-w-0 max-w-full space-y-2 rounded-md border bg-background p-3 [contain:inline-size]"
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
         <p className="min-w-0 truncate text-xs font-medium" title={task.file.name}>
           {task.file.name}
         </p>
         {task.status === 'success' ? (
-          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-success">
+          <span role="status" className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-success">
             <CheckCircle2 className="size-3.5" aria-hidden="true" /> Enviado
           </span>
         ) : null}
@@ -159,17 +159,17 @@ function UploadTaskFeedback({
           <progress
             value={task.progress}
             max={100}
-            aria-label={`Enviando ${task.file.name}: ${task.progress}%`}
+            aria-label={`Enviando ${task.file.name}`}
             className="block h-2 w-full min-w-0 max-w-full accent-primary"
           />
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm tabular-nums text-muted-foreground">
             Enviando… {task.progress}%
           </p>
         </>
       ) : null}
       {task.status === 'error' ? (
         <>
-          <p role="alert" className="max-w-full break-words text-xs text-destructive">
+          <p role="alert" className="max-w-full break-words text-sm text-destructive">
             {task.error}
           </p>
           <div className="flex min-w-0 flex-wrap gap-2">
@@ -609,9 +609,7 @@ export function ProfessionalPortfolioPage() {
 
   return layout(
     <div
-      className={`min-w-0 max-w-full space-y-6 ${
-        hasUnsavedChanges ? 'pb-24 md:pb-0' : ''
-      }`}
+      className="min-w-0 max-w-full space-y-6"
     >
       <header className="flex min-w-0 flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0 space-y-3">
@@ -639,7 +637,7 @@ export function ProfessionalPortfolioPage() {
         <div
           className={
             hasUnsavedChanges
-              ? 'fixed right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 z-[35] flex w-full min-w-0 max-w-[100dvw] items-center justify-between gap-3 border-t bg-background/95 p-3 shadow-soft backdrop-blur supports-[backdrop-filter]:bg-background/90 md:static md:z-auto md:w-auto md:shrink-0 md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-none'
+              ? 'flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-3 md:shrink-0'
               : 'hidden min-w-0 items-center gap-3 md:flex md:shrink-0'
           }
           aria-live="polite"
@@ -742,7 +740,7 @@ export function ProfessionalPortfolioPage() {
                   <div className="relative aspect-[4/3] w-full min-w-0 max-w-full overflow-hidden bg-muted">
                     <button
                       type="button"
-                      className="block w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      className="group block size-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       aria-label={'Ampliar trabalho ' + position}
                       onClick={(event) => {
                         setViewerReturnFocus(event.currentTarget)
@@ -750,7 +748,7 @@ export function ProfessionalPortfolioPage() {
                       }}
                     >
                       <ImageThumbnail src={image.url} alt={viewerImages[order].alt} className="rounded-none" />
-                      <span className="absolute right-3 bottom-3 rounded-sm bg-card px-2 py-1 text-xs font-semibold">Ampliar</span>
+                      <span className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-md border bg-card px-2 py-1 text-sm font-semibold group-hover:text-primary"><Maximize2 className="size-4" aria-hidden="true" /> Ampliar</span>
                     </button>
                     <Badge className="absolute top-3 left-3 shadow-sm">
                       Trabalho {position}

@@ -45,16 +45,15 @@ function initialsFor(name: string) {
 
 function serviceAreaLabel({
   serviceMode,
-  serviceRadiusKm,
   selectedCities,
-}: Pick<ProfessionalProfilePreviewProps, 'serviceMode' | 'serviceRadiusKm' | 'selectedCities'>) {
-  if (serviceMode === 'RADIUS' && serviceRadiusKm) return `Atende em um raio de até ${serviceRadiusKm} km`
+}: Pick<ProfessionalProfilePreviewProps, 'serviceMode' | 'selectedCities'>) {
+  if (serviceMode === 'RADIUS') return 'Oportunidades na cidade-base'
   if (serviceMode === 'SELECTED_CITIES') {
     return selectedCities.length > 0
       ? `${selectedCities.length} ${selectedCities.length === 1 ? 'município selecionado' : 'municípios selecionados'}`
       : 'Municípios ainda não selecionados'
   }
-  if (serviceMode === 'CITY_ONLY') return 'Atende na cidade informada'
+  if (serviceMode === 'CITY_ONLY') return 'Atende somente na cidade-base'
   return 'Área de atendimento ainda não informada'
 }
 

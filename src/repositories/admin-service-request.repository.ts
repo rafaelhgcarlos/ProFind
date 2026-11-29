@@ -1,3 +1,4 @@
+import { parseWeeklyAvailability } from '../services/availability-policy'
 import {
   collection,
   doc,
@@ -276,9 +277,10 @@ export function createAdminServiceRequestRepository(firestore: Firestore) {
     const slotId = serviceSlotId(request.serviceDate, request.period)
     const eligibleProfessionalIds = (await Promise.all(candidates.map(async (operational) => {
       const professionalId = operational.id
-      const [profile, availability, reservation, refusal] = await Promise.all([
+      const [profile, availability, routine, reservation, refusal] = await Promise.all([
         getDoc(doc(firestore, 'professionalProfiles', professionalId)),
         getDoc(doc(firestore, 'professionalAvailability', professionalId, 'slots', slotId)),
+        getDoc(doc(firestore, 'professionalAvailability', professionalId)),
         getDoc(doc(firestore, 'professionalReservations', professionalId, 'slots', slotId)),
         getDoc(doc(
           firestore,
@@ -295,6 +297,7 @@ export function createAdminServiceRequestRepository(firestore: Firestore) {
         operationalProfile: opportunityOperationalProfile(operational.data()),
         professionalProfile: opportunityProfessionalProfile(profile.data()),
         availability: opportunityAvailabilitySlot(availability.data()),
+        routine: parseWeeklyAvailability(routine.data()),
         reservationExists: reservation.exists(),
         refusalExists: refusal.exists(),
         now: new Date(),

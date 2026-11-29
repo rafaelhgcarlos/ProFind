@@ -22,6 +22,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
+import type { ColumnDef } from '@tanstack/react-table'
+import { AdminResultsTable } from '../components/AdminResultsTable'
+
 import { AdminLayout } from '../../../components/layout/AdminLayout'
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert'
 import { AppliedFilterList } from '../../../components/ui/applied-filters'
@@ -256,54 +259,25 @@ function RequestResults({ items, specialtyNames, detailBasePath }: {
   specialtyNames: Map<string, string>
   detailBasePath: string
 }) {
-  const columns = ['Serviço', 'Município', 'Agendamento', 'Profissional responsável', 'Situação']
   const today = useServiceToday()
+  const columns = useMemo<ColumnDef<AdminRequestListItem>[]>(() => [
+    { id: 'service', header: 'Serviço', enableHiding: false, cell: ({ row: { original: { request } } }) => (
+      <>
+        <p className="text-base font-semibold">{specialtyNames.get(request.specialtyId) ?? 'Serviço solicitado'}</p>
+        <Link to={`${detailBasePath}/${encodeURIComponent(request.requestId)}`} className="inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-primary underline-offset-4 hover:underline">
+          Ver detalhes <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+        </Link>
+      </>
+    ) },
+    { id: 'city', header: 'Município', cell: ({ row: { original } }) => `${original.city} — ${original.stateCode}` },
+    { id: 'schedule', header: 'Agendamento', enableHiding: false, cell: ({ row: { original: { request } } }) => (
+      <div><time dateTime={request.serviceDate}>{formatCompactServiceDate(request.serviceDate, today)}</time><p className="text-muted-foreground">{SERVICE_PERIOD_DEFINITIONS[request.period].label}</p></div>
+    ) },
+    { id: 'professional', header: 'Profissional responsável', cell: ({ row: { original } }) => original.responsibleName || 'Ainda não definido' },
+    { id: 'status', header: 'Situação', enableHiding: false, cell: ({ row: { original } }) => <RequestStatus request={original.request} item={original} /> },
+  ], [detailBasePath, specialtyNames, today])
 
-  return (
-    <section aria-label="Resultados dos pedidos" className="@container min-w-0">
-      <table role="table" aria-label="Pedidos" className="block w-full text-left text-sm lg:@min-[42rem]:table lg:@min-[42rem]:table-fixed lg:@min-[42rem]:border-separate lg:@min-[42rem]:border-spacing-0 lg:@min-[42rem]:rounded-lg lg:@min-[42rem]:border lg:@min-[42rem]:bg-card">
-        <thead role="rowgroup" className="hidden lg:@min-[42rem]:table-header-group">
-          <tr role="row" className="bg-muted text-xs text-muted-foreground">
-            {columns.map((column) => (
-              <th key={column} role="columnheader" scope="col" className="border-b px-4 py-3 font-semibold first:rounded-tl-lg last:w-[26%] last:rounded-tr-lg">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody role="rowgroup" className="grid gap-3 lg:@min-[42rem]:table-row-group">
-          {items.map((item) => {
-            const { request } = item
-            return (
-              <tr key={request.requestId} role="row" className="grid min-w-0 grid-cols-2 gap-3 rounded-lg border bg-card p-4 wrap-anywhere lg:@min-[42rem]:table-row lg:@min-[42rem]:rounded-none lg:@min-[42rem]:border-0 lg:@min-[42rem]:bg-transparent lg:@min-[42rem]:p-0 lg:@min-[42rem]:not-last:[&>td]:border-b">
-                <td role="cell" className="col-span-full min-w-0 lg:@min-[42rem]:px-4 lg:@min-[42rem]:py-4 lg:@min-[42rem]:align-top">
-                  <p className="font-semibold">{specialtyNames.get(request.specialtyId) ?? 'Serviço solicitado'}</p>
-                  <Link to={`${detailBasePath}/${encodeURIComponent(request.requestId)}`} className="mt-0.5 inline-flex min-h-9 items-center rounded-sm text-xs font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
-                    Ver detalhes <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
-                  </Link>
-                </td>
-                <td role="cell" className="min-w-0 lg:@min-[42rem]:px-4 lg:@min-[42rem]:py-4 lg:@min-[42rem]:align-top">
-                  <span className="block text-xs text-muted-foreground lg:@min-[42rem]:hidden">Município</span>
-                  {item.city} — {item.stateCode}
-                </td>
-                <td role="cell" className="min-w-0 lg:@min-[42rem]:px-4 lg:@min-[42rem]:py-4 lg:@min-[42rem]:align-top">
-                  <span className="block text-xs text-muted-foreground lg:@min-[42rem]:hidden">Agendamento</span>
-                  <time dateTime={request.serviceDate}>{formatCompactServiceDate(request.serviceDate, today)}</time> · {SERVICE_PERIOD_DEFINITIONS[request.period].label}
-                </td>
-                <td role="cell" className="col-span-full min-w-0 lg:@min-[42rem]:px-4 lg:@min-[42rem]:py-4 lg:@min-[42rem]:align-top">
-                  <span className="block text-xs text-muted-foreground lg:@min-[42rem]:hidden">Profissional responsável</span>
-                  {item.responsibleName || 'Ainda não definido'}
-                </td>
-                <td role="cell" className="col-span-full min-w-0 border-t pt-3 lg:@min-[42rem]:border-t-0 lg:@min-[42rem]:px-4 lg:@min-[42rem]:py-4 lg:@min-[42rem]:align-top">
-                  <RequestStatus request={request} item={item} />
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </section>
-  )
+  return <AdminResultsTable label="Pedidos" items={items} columns={columns} getRowId={(item) => item.request.requestId} chooseColumns />
 }
 
 function AdminRequestsList({ pendingMode }: { pendingMode: boolean }) {

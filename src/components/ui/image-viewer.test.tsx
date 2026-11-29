@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 
@@ -44,39 +45,32 @@ describe('ImageViewer', () => {
     expect(imageKitDisplayUrl(images[1].url, 1920)).toBe(images[1].url)
   })
 
-  it('navega por controles e teclado, amplia e ajusta à tela', async () => {
+  it('navega por teclado e pelas miniaturas, preservando os textos alternativos', async () => {
     render(<ViewerHarness />)
     fireEvent.click(screen.getByRole('button', { name: 'Abrir foto' }))
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    const viewer = await screen.findByRole('dialog', { name: 'Visualizador de imagens' })
     expect(screen.getByText('1 de 2')).toBeInTheDocument()
-    fireEvent.load(screen.getByAltText('Foto profissional de Ana'))
-    fireEvent.click(screen.getByRole('button', { name: /ampliar/i }))
-    expect(screen.getByRole('meter', { name: 'Nível de ampliação' })).toHaveAttribute('aria-valuenow', '150')
-    expect(screen.getByText('Arraste para mover')).toBeInTheDocument()
-    const expandedImage = screen.getByAltText('Foto profissional de Ana')
-    const imageStage = expandedImage.parentElement as HTMLElement
-    fireEvent.pointerDown(imageStage, { pointerId: 1, clientX: 10, clientY: 15 })
-    fireEvent.pointerMove(imageStage, { pointerId: 1, clientX: 35, clientY: 45 })
-    fireEvent.pointerUp(imageStage, { pointerId: 1, clientX: 35, clientY: 45 })
-    expect(expandedImage).toHaveStyle({ transform: 'translate3d(25px, 30px, 0) scale(1.5)' })
+    expect(screen.getByAltText('Foto profissional de Ana')).toHaveAttribute('src', imageKitDisplayUrl(images[0].url, 1920))
 
-    fireEvent.keyDown(window, { key: 'ArrowRight' })
-    expect(await screen.findByText('2 de 2')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima imagem' }))
+    expect(await screen.findByText('2 de 2')).toBeVisible()
     expect(screen.getByAltText('Instalação elétrica concluída')).toHaveAttribute('src', images[1].url)
-    fireEvent.click(screen.getByRole('button', { name: /ajustar à tela/i }))
-    expect(screen.getByRole('meter', { name: 'Nível de ampliação' })).toHaveAttribute('aria-valuenow', '100')
-    fireEvent.click(screen.getByRole('button', { name: 'Imagem anterior' }))
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Imagem anterior' }), { key: 'ArrowLeft' })
     expect(await screen.findByText('1 de 2')).toBeInTheDocument()
+    const thumbnails = within(viewer).getByRole('navigation', { name: 'Miniaturas' })
+    fireEvent.click(within(thumbnails).getByRole('button', { name: '2 de 2' }))
+    expect(await screen.findByText('2 de 2')).toBeInTheDocument()
+    expect(viewer).toBeInTheDocument()
   })
 
   it('mostra erro de carregamento e fecha por Esc devolvendo o foco', async () => {
     render(<ViewerHarness />)
     const trigger = screen.getByRole('button', { name: 'Abrir foto' })
     fireEvent.click(trigger)
-    fireEvent.error(screen.getByAltText('Foto profissional de Ana'))
+    fireEvent.error(await screen.findByAltText('Foto profissional de Ana'))
     expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível carregar esta imagem.')
-    fireEvent.keyDown(document, { key: 'Escape' })
+    await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(trigger).toHaveFocus())
   })

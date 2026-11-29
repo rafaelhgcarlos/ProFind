@@ -21,6 +21,8 @@ novo. Resultados de consultas paralelas são filtrados por prazo, ordenados,
 paginados por cursor versionado e deduplicados. Não existe varredura global
 nem escrita por candidato.
 
+Os municípios de cada consulta pertencem à cobertura do perfil e ao contrato aprovado. A cidade-base integra a cobertura, e os municípios adicionais entram somente no modo de várias cidades após aprovação.
+
 Depois da consulta, cada resumo é novamente filtrado pela política central com
 disponibilidade, reserva, exclusão e recusa da rodada. O resumo profissional
 contém somente IDs de catálogo, município IBGE, data, período, prazo e rodada;
@@ -28,7 +30,7 @@ identidade, contato e endereço do cliente permanecem fora do feed.
 
 ## Ciclo de vida
 
-- Mudanças em pedido aberto atualizam os cards via `onSnapshot`.
+- Mudanças em pedido aberto, rotina, exceções e reservas dos slots candidatos atualizam os cards via `onSnapshot`.
 - Perda de aprovação, ativação ou coerência de versão desmonta imediatamente
   os listeners de pedidos e limpa as páginas.
 - Troca de conta ou desmontagem da rota encerra todos os listeners e remove os

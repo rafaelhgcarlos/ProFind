@@ -406,7 +406,7 @@ export function ProfessionalOpportunityDetailsPage() {
               <Card>
                 <CardHeader><CardTitle>Descrição do trabalho</CardTitle></CardHeader>
                 <CardContent>
-                  <p className="text-sm wrap-anywhere whitespace-pre-wrap leading-7 sm:text-base">
+                  <p className="text-base leading-7 wrap-anywhere whitespace-pre-wrap">
                     {details.description}
                   </p>
                 </CardContent>
@@ -419,7 +419,7 @@ export function ProfessionalOpportunityDetailsPage() {
                     <div className="flex min-w-0 items-start gap-3">
                       <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0">
-                        <p className="text-xs text-muted-foreground">Município</p>
+                        <p className="text-sm text-muted-foreground">Município</p>
                         <h3 className="text-sm font-semibold wrap-anywhere">{details.city} — {details.stateCode}</h3>
                       </div>
                     </div>
@@ -427,17 +427,15 @@ export function ProfessionalOpportunityDetailsPage() {
                       <div className="flex items-start gap-3">
                         <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                         <div>
-                          <dt className="text-xs text-muted-foreground">Agendamento</dt>
-                          <dd className="font-medium">{formatCalendarDate(details.opportunity.serviceDate)} · {SERVICE_PERIOD_DEFINITIONS[details.opportunity.period].label} ({formatServiceHours(details.opportunity.period)})</dd>
-                          <dd>
-                            {`${SERVICE_PERIOD_DEFINITIONS[details.opportunity.period].startHour}:00 às ${SERVICE_PERIOD_DEFINITIONS[details.opportunity.period].endHour}:00`}
-                          </dd>
+                          <dt className="text-sm text-muted-foreground">Agendamento</dt>
+                          <dd className="text-base font-semibold">{formatCalendarDate(details.opportunity.serviceDate)}</dd>
+                          <dd className="text-base">{SERVICE_PERIOD_DEFINITIONS[details.opportunity.period].label} · {formatServiceHours(details.opportunity.period)}</dd>
                         </div>
                       </div>
                       <div className="flex items-start gap-3">
                         <Clock3 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                         <div>
-                          <dt className="text-xs text-muted-foreground">Prazo para aceitar</dt>
+                          <dt className="text-sm text-muted-foreground">Prazo para aceitar</dt>
                           <dd className="font-medium">{formatServiceTimestamp(details.opportunity.acceptUntil)}</dd>
                         </div>
                       </div>

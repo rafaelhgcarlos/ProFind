@@ -55,35 +55,6 @@ function specialtyIcon(specialtyName: string): LucideIcon {
   return Wrench
 }
 
-function HomeIllustration() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 360 230"
-      fill="none"
-      className="pointer-events-none h-auto w-full max-w-[22rem] text-[#9ff0d3]"
-    >
-      <g
-        stroke="currentColor"
-        strokeWidth="2.25"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M46 196h278" opacity=".28" />
-        <path d="M82 112 169 42l87 70v84H82v-84Z" opacity=".95" />
-        <path d="m65 124 104-84 104 84" />
-        <path d="M116 196v-53h44v53M190 131h34v34h-34z" opacity=".85" />
-        <path d="M161 143h-45M207 131v34M190 148h34" opacity=".55" />
-        <path d="M275 196v-58" />
-        <path d="M275 88c-26 0-45 20-45 44 0 13 10 23 24 23 8 0 15-4 21-11 6 7 13 11 22 11 14 0 24-10 24-23 0-24-20-44-46-44Z" />
-        <path d="m275 139-18-18M275 127l15-16" opacity=".62" />
-        <path d="M53 196c5-17 17-26 35-26M307 196c-3-14-12-21-26-21" opacity=".38" />
-      </g>
-      <circle cx="169" cy="91" r="10" fill="currentColor" opacity=".16" />
-    </svg>
-  )
-}
-
 function categoryName(
   categoryById: Map<string, CatalogCategory>,
   specialty: CatalogSpecialty,
@@ -274,27 +245,15 @@ export function ClientHomePage() {
           />
         ) : null}
 
-        <section className="relative isolate overflow-hidden rounded-[1.25rem] border border-white/10 bg-brand-panel px-5 py-7 text-brand-panel-foreground shadow-soft sm:px-7 sm:py-8 lg:px-8">
-          <div
-            aria-hidden="true"
-            className="absolute -top-24 -left-20 size-64 rounded-full border border-white/8"
-          />
-          <div className="relative grid items-center gap-8 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <section className="rounded-xl border bg-card px-4 py-5 shadow-soft sm:px-6">
+          <div className="grid gap-3">
             <div className="min-w-0 max-w-5xl">
-              <p className="text-xs font-bold tracking-[0.18em] text-[#9ff0d3] uppercase">
-                Do que você precisa?
-              </p>
-              <h2 className="mt-3 max-w-4xl text-3xl leading-[1.08] font-bold tracking-[-0.045em] text-balance sm:text-4xl lg:text-[2.65rem]">
-                <span className="block">Olá, {firstName}.</span>
-                <span className="block">Encontre o serviço para sua casa.</span>
-              </h2>
-              <p className="mt-3 text-sm leading-6 text-brand-panel-foreground/76 sm:text-base">
-                Escolha uma especialidade para começar.
-              </p>
+              <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Olá, {firstName}.</h2>
+              <p className="mt-1 text-base text-muted-foreground">Encontre o serviço de que você precisa.</p>
 
               <div
                 role="search"
-                className="mt-7 flex max-w-4xl flex-col gap-3 md:flex-row md:items-stretch"
+                className="mt-4 flex max-w-4xl flex-col gap-3 md:flex-row md:items-stretch"
               >
                 <div className="relative min-w-0 flex-1">
                   <Label htmlFor="client-service-search" className="sr-only">
@@ -309,15 +268,14 @@ export function ClientHomePage() {
                     id="client-service-search"
                     type="search"
                     value={search}
-                    placeholder="Buscar serviço, como eletricista ou diarista"
-                    className="min-h-13 rounded-xl border-white/15 bg-background/96 pr-4 pl-12 text-foreground shadow-sm placeholder:text-muted-foreground"
+                    placeholder="Buscar um serviço"
+                    className="pr-4 pl-12"
                     onChange={(event) => setSearch(event.target.value)}
                   />
                 </div>
                 <Button
                   asChild
-                  size="lg"
-                  className="min-h-13 shrink-0 rounded-xl bg-[#9ff0d3] px-6 text-[#063c32] shadow-sm data-[disabled=false]:hover:bg-[#b5f6df] md:min-w-48"
+                  className="shrink-0 md:min-w-44"
                 >
                   <Link to="/cliente/solicitar">
                     Solicitar serviço
@@ -327,9 +285,6 @@ export function ClientHomePage() {
               </div>
             </div>
 
-            <div className="hidden justify-end xl:flex">
-              <HomeIllustration />
-            </div>
           </div>
         </section>
 
@@ -463,7 +418,7 @@ export function ClientHomePage() {
                         <Icon aria-hidden="true" className="size-5" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block break-words text-sm font-bold leading-5">
+                        <span className="block break-words text-base font-bold leading-5">
                           {specialty.name}
                         </span>
                         <span className="mt-0.5 block break-words text-xs leading-4 text-muted-foreground">

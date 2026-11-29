@@ -26,7 +26,7 @@ e a reserva determinística. A política compartilhada da #14 valida novamente:
 - `APPROVED`, `active` e `approvedVersion == profileVersion`;
 - snapshot aprovado igual ao perfil atual;
 - categoria/especialidade e município IBGE;
-- disponibilidade explícita, ausência de recusa/exclusão e de reserva.
+- disponibilidade efetiva, ausência de recusa/exclusão e de reserva.
 
 O commit vencedor altera o pedido para `ASSIGNED`, fecha a rodada e cria a
 atribuição, a reserva e o evento `REQUEST_ASSIGNED`. As Security Rules exigem o

@@ -4,6 +4,8 @@ export interface ProfessionalAvailabilityPeriodState {
   period: ServicePeriod
   available: boolean
   reserved: boolean
+  exception?: boolean | null
+  routineAvailable?: boolean
 }
 
 export interface ProfessionalAvailabilityDay {
@@ -12,3 +14,10 @@ export interface ProfessionalAvailabilityDay {
 }
 
 export type ProfessionalAvailabilitySelection = Record<ServicePeriod, boolean>
+
+export type WeeklyAvailability = {
+  paused: boolean
+  days: ServicePeriod[][]
+}
+
+export type AvailabilityExceptions = Record<ServicePeriod, boolean | null>

@@ -36,3 +36,11 @@ function subscribe(listener: () => void) {
 export function useServiceToday() {
   return useSyncExternalStore(subscribe, serviceDateInTimeZone, serviceDateInTimeZone)
 }
+
+function currentMinute() {
+  return Math.floor(Date.now() / 60_000) * 60_000
+}
+
+export function useServiceMinute() {
+  return useSyncExternalStore(subscribe, currentMinute, currentMinute)
+}

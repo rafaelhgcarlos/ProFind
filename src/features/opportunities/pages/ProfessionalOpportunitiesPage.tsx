@@ -17,6 +17,7 @@ import { Button } from '../../../components/ui/button'
 import { ConfirmationDialog } from '../../../components/ui/confirmation-dialog'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
 import { EmptyState } from '../../../components/ui/empty-state'
+import { professionalAvailabilityService } from '../../../services/professional-availability.service'
 import { Label } from '../../../components/ui/label'
 import { Skeleton } from '../../../components/ui/skeleton'
 import { Textarea } from '../../../components/ui/textarea'
@@ -53,6 +54,26 @@ interface FeedPageState {
 interface AcceptedConfirmation {
   opportunity: ProfessionalOpportunitySummary
   assignmentId: string
+}
+
+function ScheduleGuidance({ coverage }: { coverage: string[] }) {
+  const [routineSummary, setRoutineSummary] = useState('Consultando sua rotina semanal…')
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => professionalAvailabilityService.loadRoutine()).then((routine) => {
+      if (!active) return
+      setRoutineSummary(!routine ? 'Rotina semanal ainda não configurada.'
+        : routine.paused ? 'Sua rotina semanal está pausada.'
+          : routine.days.some((day) => day.length > 0) ? 'Rotina semanal configurada.'
+            : 'Sua rotina está sem períodos disponíveis.')
+    }).catch(() => { if (active) setRoutineSummary('A rotina semanal está indisponível para consulta.') })
+    return () => { active = false }
+  }, [])
+  return <section aria-label="Agenda e área atendida" className="space-y-2 rounded-lg border bg-card p-4 text-sm">
+    <p role="status">{routineSummary} Exceções pontuais podem liberar ou bloquear períodos.</p>
+    <p><strong>Municípios habilitados</strong> · {coverage.join(' · ') || 'Cobertura indisponível nesta consulta.'}</p>
+    <Button asChild variant="outline"><Link to="/profissional/perfil#profile-section-service-area">Revisar área atendida</Link></Button>
+  </section>
 }
 
 function pageKey(cursor?: OpportunityFeedCursor | null) {
@@ -469,6 +490,7 @@ export function ProfessionalOpportunitiesPage() {
             <div className="flex flex-wrap gap-3">
               <Button asChild variant="outline"><Link to="/profissional/atendimentos">Ver atendimentos</Link></Button>
               <Button asChild variant="outline"><Link to="/profissional/disponibilidade">Editar disponibilidade</Link></Button>
+              <Button asChild variant="outline"><Link to="/profissional/perfil#profile-section-service-area">Revisar área atendida</Link></Button>
             </div>
             <ProfessionalRegistrationSupport />
           </>
@@ -512,6 +534,7 @@ export function ProfessionalOpportunitiesPage() {
             ) : null}
 
             {!feedError && opportunities.length === 0 ? (
+              <>
               <EmptyState
                 icon={<Compass aria-hidden="true" />}
                 title="Nenhuma oportunidade disponível"
@@ -524,6 +547,11 @@ export function ProfessionalOpportunitiesPage() {
                   </Button>
                 }
               />
+              <ScheduleGuidance coverage={(review?.eligibleCityIbgeCodes ?? [])
+                .filter((code) => professionalProfile?.baseLocation?.ibgeCode === code
+                  || (professionalProfile?.serviceMode === 'SELECTED_CITIES' && professionalProfile.selectedCities.some((city) => city.ibgeCode === code)))
+                .map((code) => municipalityNames.get(code) ?? `Município IBGE ${code}`)} />
+              </>
             ) : null}
 
             {opportunities.length > 0 ? (

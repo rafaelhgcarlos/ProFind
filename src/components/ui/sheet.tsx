@@ -11,12 +11,12 @@ export const SheetTrigger = DialogPrimitive.Trigger
 export const SheetClose = DialogPrimitive.Close
 
 const sheetVariants = cva(
-  'fixed z-50 flex min-w-0 max-w-full flex-col gap-4 overflow-x-clip bg-card p-5 text-card-foreground shadow-soft transition data-[state=closed]:animate-out data-[state=open]:animate-in sm:p-6',
+  'fixed z-50 flex min-w-0 max-w-full flex-col gap-4 overflow-x-clip bg-card p-5 text-card-foreground shadow-soft motion-safe:data-[state=open]:ui-enter sm:p-6',
   {
     variants: {
       side: {
         top: 'inset-x-0 top-0 border-b',
-        bottom: 'inset-x-0 bottom-0 rounded-t-xl border-t',
+        bottom: 'inset-x-0 bottom-0 max-h-[85dvh] rounded-t-xl border-t pb-[max(1.25rem,env(safe-area-inset-bottom))]',
         left: 'inset-y-0 left-0 h-full w-[min(90vw,24rem)] border-r',
         right: 'inset-y-0 right-0 h-full w-[min(90vw,24rem)] border-l',
       },
@@ -41,7 +41,7 @@ export const SheetContent = React.forwardRef<
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute top-4 right-4 flex size-9 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25">
+      <DialogPrimitive.Close className="absolute top-3 right-3 flex size-11 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25">
         <X className="size-4" aria-hidden="true" />
         <span className="sr-only">Fechar</span>
       </DialogPrimitive.Close>

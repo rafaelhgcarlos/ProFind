@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { Link, MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ServiceRequestPage } from './ServiceRequestPage'
@@ -144,23 +144,38 @@ const recoveredDetails: OwnServiceRequestDetails = {
 function renderPage(path = '/cliente/solicitar?specialty=electrician') {
   return render(
     <MemoryRouter initialEntries={[path]}>
+      <Link to="/cliente/solicitar">Abrir nova solicitação</Link>
       <ServiceRequestPage />
     </MemoryRouter>,
   )
 }
 
+async function advance(user: ReturnType<typeof userEvent.setup>, times = 1) {
+  for (let index = 0; index < times; index++) {
+    await user.click(screen.getByRole('button', { name: 'Continuar' }))
+  }
+}
+
+async function reachAddress(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText('Descreva o que precisa *'), 'Duas tomadas pararam de funcionar.')
+  await advance(user)
+  expect(screen.getByRole('heading', { name: 'Onde será o atendimento?' })).toBeInTheDocument()
+}
+
 async function fillForm() {
   const user = userEvent.setup()
   await waitFor(() => expect(screen.getByLabelText('Especialidade *')).toHaveValue('electrician'))
-  await user.type(screen.getByLabelText('Descreva o que precisa *'), 'Duas tomadas pararam de funcionar.')
+  await reachAddress(user)
   await user.selectOptions(screen.getByLabelText('UF *'), 'SP')
   await user.click(screen.getByRole('button', { name: 'Escolher Campinas' }))
   await user.type(screen.getByLabelText('Logradouro *'), 'Rua das Flores')
   await user.type(screen.getByLabelText('Número *'), '100')
   await user.type(screen.getByLabelText('Bairro *'), 'Centro')
   await user.type(screen.getByLabelText('CEP *'), '13000000')
+  await advance(user)
   await user.type(screen.getByLabelText('Data *'), futureServiceDate)
   await user.click(screen.getByLabelText(/Manhã/))
+  await advance(user)
   return user
 }
 
@@ -236,6 +251,39 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
     expect(await screen.findByRole('heading', { name: 'Procurando profissional' })).toBeInTheDocument()
   })
 
+  it('valida a etapa atual, foca o campo inválido e mantém os dados ao voltar', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const description = screen.getByLabelText('Descreva o que precisa *')
+    await advance(user)
+    expect(description).toHaveAccessibleDescription(/10 a 1.000 caracteres/)
+    await waitFor(() => expect(description).toHaveFocus())
+    expect(screen.queryByLabelText('CEP *')).not.toBeInTheDocument()
+
+    await reachAddress(user)
+    expect(screen.getByRole('heading', { name: 'Onde será o atendimento?' })).toBeVisible()
+    await advance(user)
+    expect(screen.getByLabelText('CEP *')).toHaveAccessibleDescription(/oito dígitos/)
+    await user.type(screen.getByLabelText('Número *'), '45')
+    await user.click(screen.getByRole('button', { name: 'Voltar' }))
+    expect(screen.getByLabelText('Descreva o que precisa *')).toHaveValue('Duas tomadas pararam de funcionar.')
+    await advance(user)
+    expect(screen.getByLabelText('Número *')).toHaveValue('45')
+    expect(mocks.createRequest).not.toHaveBeenCalled()
+  })
+
+  it('permite editar o serviço na revisão com os demais dados preservados', async () => {
+    renderPage()
+    const user = await fillForm()
+    await user.click(screen.getByRole('button', { name: 'Editar serviço' }))
+    expect(screen.getByLabelText('Descreva o que precisa *')).toHaveValue('Duas tomadas pararam de funcionar.')
+    await user.click(screen.getByRole('button', { name: 'Atualizar revisão' }))
+    expect(screen.getByRole('heading', { name: 'Revise sua solicitação' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Editar data e período' }))
+    expect(screen.getByLabelText('Data *')).toHaveValue(futureServiceDate)
+    expect(screen.getByLabelText(/Manhã/)).toBeChecked()
+  })
+
   it('preserva os campos em falha e permite nova tentativa com a mesma chave', async () => {
     const successfulResult = {
       idempotent: true,
@@ -253,12 +301,18 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
 
     await user.click(screen.getByRole('button', { name: 'Enviar solicitação' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Conexão interrompida.')
-    expect(screen.getByLabelText('Descreva o que precisa *')).toHaveValue('Duas tomadas pararam de funcionar.')
+    expect(screen.getByText('Duas tomadas pararam de funcionar.')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Enviar solicitação' }))
 
     await screen.findByRole('heading', { name: 'Procurando profissional' })
     const firstKey = mocks.createRequest.mock.calls[0][0].operationKey
     expect(mocks.createRequest.mock.calls[1][0].operationKey).toBe(firstKey)
+    expect(localStorage.getItem('profind:service-request-draft:client-owner')).toBeNull()
+
+    await user.click(screen.getByRole('link', { name: 'Abrir nova solicitação' }))
+    expect(screen.getByRole('heading', { name: 'Qual serviço você precisa?' })).toBeVisible()
+    expect(screen.getByLabelText('Descreva o que precisa *')).toHaveValue('')
+    expect(screen.getByLabelText('Categoria *')).toHaveValue('')
   })
 
   it('recupera uma solicitação confirmada pela URL após recarga', async () => {
@@ -266,6 +320,16 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
 
     expect(await screen.findByRole('heading', { name: 'Procurando profissional' })).toBeInTheDocument()
     expect(mocks.getOwnRequestDetails).toHaveBeenCalledWith('request-operation-key-000001')
+  })
+
+  it('permite repetir a consulta quando um pedido direto falha ao carregar', async () => {
+    mocks.getOwnRequestDetails.mockRejectedValueOnce(new Error('A conexão caiu.'))
+    const user = userEvent.setup()
+    renderPage('/cliente/solicitar?pedido=request-operation-key-000001')
+    expect(await screen.findByRole('alert')).toHaveTextContent('A conexão caiu.')
+    expect(screen.queryByRole('button', { name: 'Continuar' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByRole('heading', { name: 'Procurando profissional' })).toBeVisible()
   })
 
   it('reflete o início do atendimento recebido pelo listener em tempo real', async () => {
@@ -342,6 +406,7 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
       screen.getByLabelText('Descreva o que precisa *'),
       'Agora são três tomadas sem energia.',
     )
+    await advance(user, 3)
     await user.click(screen.getByRole('button', { name: 'Salvar alterações' }))
 
     await waitFor(() => expect(mocks.updateOwnRequest).toHaveBeenCalledOnce())
@@ -376,12 +441,11 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
       screen.getByLabelText('Descreva o que precisa *'),
       'Alteração que não pode ser perdida no conflito.',
     )
+    await advance(user, 3)
     await user.click(screen.getByRole('button', { name: 'Salvar alterações' }))
 
     expect(await screen.findByText('O pedido mudou enquanto você editava')).toBeInTheDocument()
-    expect(screen.getByLabelText('Descreva o que precisa *')).toHaveValue(
-      'Alteração que não pode ser perdida no conflito.',
-    )
+    expect(screen.getByText('Alteração que não pode ser perdida no conflito.')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Salvar alterações' })).toBeDisabled()
   })
 
@@ -466,6 +530,7 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
   it('preenche endereço e município pelo CEP validado no IBGE', async () => {
     const user = userEvent.setup()
     renderPage()
+    await reachAddress(user)
     await user.type(screen.getByLabelText('CEP *'), '13083852')
 
     expect(await screen.findByText(/endereço preenchido pelo CEP/i)).toBeInTheDocument()
@@ -482,6 +547,7 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
     })
     const user = userEvent.setup()
     renderPage()
+    await reachAddress(user)
     await user.type(screen.getByLabelText('Logradouro *'), 'Estrada informada pelo cliente')
     await user.type(screen.getByLabelText('Bairro *'), 'Bairro corrigido')
     await user.type(screen.getByLabelText('CEP *'), '13000000')
@@ -509,6 +575,7 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
     ])
     const user = userEvent.setup()
     renderPage()
+    await reachAddress(user)
     const postalCode = screen.getByLabelText('CEP *')
     await user.type(postalCode, '01001000')
     await user.clear(postalCode)
@@ -530,6 +597,7 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
     )
     const user = userEvent.setup()
     renderPage()
+    await reachAddress(user)
     await user.type(screen.getByLabelText('Logradouro *'), 'Rua Manual')
     await user.type(screen.getByLabelText('CEP *'), '99999999')
 
@@ -547,6 +615,7 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
     )
     const user = userEvent.setup()
     renderPage()
+    await reachAddress(user)
     await user.type(screen.getByLabelText('CEP *'), '13083852')
 
     expect(await screen.findByText(/serviço de CEP está indisponível/i)).toBeInTheDocument()
@@ -554,9 +623,13 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
     expect(screen.getByLabelText('Logradouro *')).toHaveValue('Rua informada manualmente')
   })
 
-  it('recupera rascunho com endereço sem disparar nova consulta de CEP', () => {
+  it('recupera rascunho com endereço sem disparar nova consulta de CEP', async () => {
+    const user = userEvent.setup()
     localStorage.setItem('profind:service-request-draft:client-owner', JSON.stringify({
       operationKey: 'draft-operation-key-000001',
+      categoryId: 'maintenance',
+      specialtyId: 'electrician',
+      description: 'Descrição preservada no rascunho.',
       street: 'Rua corrigida no rascunho',
       number: '45',
       complement: 'Fundos',
@@ -566,6 +639,8 @@ describe('ServiceRequestPage', { timeout: 10_000 }, () => {
       municipality: { city: 'Campinas', stateCode: 'SP', ibgeCode: '3509502' },
     }))
     renderPage('/cliente/solicitar')
+    expect(screen.getByLabelText('Descreva o que precisa *')).toHaveValue('Descrição preservada no rascunho.')
+    await advance(user)
 
     expect(screen.getByLabelText('Logradouro *')).toHaveValue('Rua corrigida no rascunho')
     expect(screen.getByLabelText('Número *')).toHaveValue('45')

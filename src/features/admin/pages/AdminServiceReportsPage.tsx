@@ -10,6 +10,9 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 
+import type { ColumnDef } from '@tanstack/react-table'
+import { AdminResultsTable } from '../components/AdminResultsTable'
+
 import { AdminLayout } from '../../../components/layout/AdminLayout'
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert'
 import { Badge } from '../../../components/ui/badge'
@@ -84,6 +87,14 @@ function statusVariant(status: ServiceReportStatus) {
 function Loading() {
   return <div role="status" aria-label="Carregando relatos" className="grid gap-4"><Skeleton className="h-28" /><Skeleton className="h-28" /><Skeleton className="h-28" /></div>
 }
+
+const reportColumns: ColumnDef<ServiceReport>[] = [
+  { id: 'reason', header: 'Motivo', cell: ({ row: { original } }) => <p className="text-base font-semibold">{REASON_LABELS[original.reason]}</p> },
+  { id: 'status', header: 'Estado', cell: ({ row: { original } }) => <Badge variant={statusVariant(original.status)}>{STATUS_LABELS[original.status]}</Badge> },
+  { id: 'request', header: 'Pedido', cell: ({ row: { original } }) => original.requestId.slice(-8) },
+  { id: 'created', header: 'Registrado em', cell: ({ row: { original } }) => formatDateTime(original.createdAt) },
+  { id: 'action', header: 'Ações', cell: ({ row: { original } }) => <Button asChild variant="outline" className="w-full"><Link to={`/admin/relatos/${encodeURIComponent(original.reportId)}`}>Ver detalhe</Link></Button> },
+]
 
 function AdminReportsList() {
   useDocumentTitle('Relatos administrativos — ProFind')
@@ -188,17 +199,7 @@ function AdminReportsList() {
         {!loading && !error && items.length === 0 ? <Card><EmptyState icon={<FileWarning aria-hidden="true" />} title="Nenhum relato nesta consulta" description="Revise os filtros ou aguarde um novo relato." /></Card> : null}
         {!loading && !error && items.length > 0 ? (
           <div className="grid gap-4">
-            {items.map((report) => (
-              <Card key={report.reportId}>
-                <CardContent className="flex flex-col justify-between gap-4 pt-6 md:flex-row md:items-start">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2"><strong>{REASON_LABELS[report.reason]}</strong><Badge variant={statusVariant(report.status)}>{STATUS_LABELS[report.status]}</Badge></div>
-                    <p className="mt-2 text-xs text-muted-foreground">Código do pedido · {report.requestId.slice(-8)} · {formatDateTime(report.createdAt)}</p>
-                  </div>
-                  <Button asChild variant="outline"><Link to={`/admin/relatos/${encodeURIComponent(report.reportId)}`}>Ver detalhe</Link></Button>
-                </CardContent>
-              </Card>
-            ))}
+            <AdminResultsTable label="Relatos" items={items} columns={reportColumns} getRowId={(report) => report.reportId} />
             <nav aria-label="Paginação dos relatos" className="flex flex-wrap items-center justify-between gap-3">
               <Button type="button" variant="outline" disabled={page === 1} onClick={() => setPage((value) => value - 1)}>Anterior</Button>
               <span className="text-sm text-muted-foreground">Página {page}</span>

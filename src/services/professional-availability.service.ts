@@ -10,7 +10,8 @@ import {
   SERVICE_PERIODS,
   ServiceRequestError,
 } from '../types/service-request'
-import type { ProfessionalAvailabilitySelection } from '../types/professional-availability'
+import { WEEKDAYS, parseWeeklyAvailability } from './availability-policy'
+import type { AvailabilityExceptions, WeeklyAvailability } from '../types/professional-availability'
 
 export interface ProfessionalAvailabilityServiceDependencies {
   getActorId(): string | null
@@ -48,6 +49,17 @@ export function createProfessionalAvailabilityService(
   }
 
   return {
+    loadRoutine() {
+      return dependencies.repository.loadRoutine(professionalId())
+    },
+    saveRoutine(routine: WeeklyAvailability) {
+      const valid = routine.days.length === 7 && parseWeeklyAvailability({
+        paused: routine.paused,
+        days: Object.fromEntries(WEEKDAYS.map((day, index) => [day, routine.days[index]])),
+      })
+      if (!valid) throw new ServiceRequestError('validation', 'Revise os dias e períodos da rotina.')
+      return dependencies.repository.saveRoutine(professionalId(), valid)
+    },
     loadDay(serviceDate: string) {
       validateDate(serviceDate)
       return dependencies.repository.loadDay(professionalId(), serviceDate)
@@ -55,12 +67,12 @@ export function createProfessionalAvailabilityService(
 
     async saveDay(
       serviceDate: string,
-      selection: ProfessionalAvailabilitySelection,
+      selection: AvailabilityExceptions,
     ) {
       validateDate(serviceDate)
       if (
         SERVICE_PERIODS.some(
-          (period) => typeof selection[period] !== 'boolean',
+          (period) => selection[period] !== null && typeof selection[period] !== 'boolean',
         )
       ) {
         throw new ServiceRequestError(
@@ -88,12 +100,14 @@ function getDefaultService() {
 }
 
 export const professionalAvailabilityService = {
+  loadRoutine: () => getDefaultService().loadRoutine(),
+  saveRoutine: (routine: WeeklyAvailability) => getDefaultService().saveRoutine(routine),
   loadDay(serviceDate: string) {
     return getDefaultService().loadDay(serviceDate)
   },
   saveDay(
     serviceDate: string,
-    selection: ProfessionalAvailabilitySelection,
+    selection: AvailabilityExceptions,
   ) {
     return getDefaultService().saveDay(serviceDate, selection)
   },

@@ -65,7 +65,7 @@ O service faz validações legíveis antes de escrever e as Security Rules repet
 - `approvedVersion` igual a `profileVersion`;
 - categoria, especialidade, município-base e cidades selecionadas iguais ao snapshot aprovado;
 - categoria, especialidade e município da solicitação presentes no contrato aprovado;
-- disponibilidade explícita no slot e ausência de reserva;
+- disponibilidade efetiva no slot, pela exceção da data ou rotina semanal, e ausência de reserva;
 - solicitação `OPEN`, rodada atual, antes de `acceptUntil`;
 - ausência de recusa ou exclusão nessa rodada;
 - profissional diferente do cliente.

@@ -5,6 +5,8 @@ import type {
   ProfessionalOperationalProfile,
   ServiceRequestSummary,
 } from '../types/service-request'
+import { isEffectivelyAvailable, routineAllows } from './availability-policy'
+import type { WeeklyAvailability } from '../types/professional-availability'
 import { isAcceptanceAllowed } from './service-period-policy'
 
 export type OpportunityIneligibilityReason =
@@ -25,6 +27,7 @@ export interface OpportunityProfessionalProfile {
   categoryIds: string[]
   specialtyIds: string[]
   baseCityIbgeCode: string
+  serviceMode: string
   selectedCityIbgeCodes: string[]
 }
 
@@ -33,6 +36,7 @@ export interface OpportunityEligibilityContext {
   operationalProfile: ProfessionalOperationalProfile | null
   professionalProfile: OpportunityProfessionalProfile | null
   availability: ProfessionalAvailabilitySlot | null
+  routine?: WeeklyAvailability | null
   reservationExists: boolean
   refusalExists: boolean
   now: Date
@@ -98,6 +102,7 @@ export function opportunityProfessionalProfile(
     baseCityIbgeCode:
       typeof baseLocation?.ibgeCode === 'string' ? baseLocation.ibgeCode : '',
     selectedCityIbgeCodes: stringArray(data, 'selectedCityIbgeCodes'),
+    serviceMode: stringValue(data, 'serviceMode'),
   }
 }
 
@@ -106,7 +111,6 @@ export function opportunityAvailabilitySlot(
 ): ProfessionalAvailabilitySlot | null {
   if (!data) return null
   const period = stringValue(data, 'period')
-  if (!['MORNING', 'AFTERNOON', 'EVENING'].includes(period)) return null
 
   return {
     professionalId: stringValue(data, 'professionalId'),
@@ -150,6 +154,28 @@ export function hasCurrentApprovedProfessionalAccess(
   )
 }
 
+export function authorizedOpportunityCities(operational: ProfessionalOperationalProfile, profile: OpportunityProfessionalProfile) {
+  const covered = new Set([
+    profile.baseCityIbgeCode,
+    ...(profile.serviceMode === 'SELECTED_CITIES' ? profile.selectedCityIbgeCodes : []),
+  ])
+  return operational.eligibleCityIbgeCodes.filter((code) => covered.has(code))
+}
+
+export function opportunitySlotAvailable(
+  context: OpportunityEligibilityContext,
+  serviceDate: string,
+  period: ProfessionalAvailabilitySlot['period'],
+) {
+  const exception = context.availability
+  if (exception && (exception.professionalId !== context.professionalId || exception.serviceDate !== serviceDate || exception.period !== period)) return false
+  return isEffectivelyAvailable(
+    context.reservationExists,
+    exception?.available ?? null,
+    routineAllows(context.routine ?? null, serviceDate, period),
+  )
+}
+
 export function getOpportunityIneligibilityReason(
   request: ServiceRequestSummary,
   context: OpportunityEligibilityContext,
@@ -166,7 +192,7 @@ export function getOpportunityIneligibilityReason(
   ) {
     return 'incompatible-service'
   }
-  if (!operational.eligibleCityIbgeCodes.includes(request.cityIbgeCode)) {
+  if (!authorizedOpportunityCities(operational, context.professionalProfile!).includes(request.cityIbgeCode)) {
     return 'incompatible-city'
   }
   if (request.status !== 'OPEN') return 'closed-request'
@@ -178,17 +204,8 @@ export function getOpportunityIneligibilityReason(
   }
   if (context.refusalExists) return 'refused-round'
 
-  const availability = context.availability
-  if (
-    !availability ||
-    availability.professionalId !== context.professionalId ||
-    availability.serviceDate !== request.serviceDate ||
-    availability.period !== request.period ||
-    !availability.available
-  ) {
-    return 'unavailable-slot'
-  }
   if (context.reservationExists) return 'reserved-slot'
+  if (!opportunitySlotAvailable(context, request.serviceDate, request.period)) return 'unavailable-slot'
 
   return null
 }

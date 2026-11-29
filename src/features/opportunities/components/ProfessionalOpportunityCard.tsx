@@ -1,4 +1,4 @@
-import { CalendarClock, Clock3, MapPin, Wrench } from 'lucide-react'
+import { ArrowRight, CalendarClock, Clock3, MapPin, Wrench } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
@@ -58,25 +58,19 @@ export function ProfessionalOpportunityCard({
 
           <dl className="grid gap-3 text-sm">
             <div className="flex min-w-0 gap-2">
-              <MapPin
-                aria-hidden="true"
-                className="mt-0.5 size-4 shrink-0 text-primary"
-              />
+              <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+              <div className="min-w-0">
+                <dt className="sr-only">Data e período</dt>
+                <dd className="break-words text-base font-semibold">
+                  <time dateTime={opportunity.serviceDate}>{formatCompactServiceDate(opportunity.serviceDate, today)}</time> · {period.label}
+                </dd>
+              </div>
+            </div>
+            <div className="flex min-w-0 gap-2 text-muted-foreground">
+              <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <div className="min-w-0">
                 <dt className="sr-only">Município</dt>
                 <dd className="break-words">{municipality}</dd>
-              </div>
-            </div>
-            <div className="flex min-w-0 gap-2">
-              <CalendarClock
-                aria-hidden="true"
-                className="mt-0.5 size-4 shrink-0 text-primary"
-              />
-              <div className="min-w-0">
-                <dt className="sr-only">Data e período</dt>
-                <dd className="break-words">
-                  <time dateTime={opportunity.serviceDate}>{formatCompactServiceDate(opportunity.serviceDate, today)}</time> · {period.label}
-                </dd>
               </div>
             </div>
             <div className="flex min-w-0 gap-2 text-muted-foreground">
@@ -92,7 +86,7 @@ export function ProfessionalOpportunityCard({
 
           <div className="mt-auto flex justify-end">
             <span className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2.5 text-center text-sm font-semibold whitespace-normal text-primary-foreground shadow-sm transition-colors group-hover:bg-primary-strong">
-              Ver detalhes <span aria-hidden="true">→</span>
+              Ver detalhes <ArrowRight aria-hidden="true" className="size-4" />
             </span>
           </div>
         </CardContent>

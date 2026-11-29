@@ -188,12 +188,7 @@ describe('ProfessionalPortfolioPage', () => {
     expect(screen.getByText('Alterações não salvas')).toBeInTheDocument()
     const saveButton = screen.getByRole('button', { name: 'Salvar portfólio' })
     expect(saveButton).toBeEnabled()
-    expect(saveButton.parentElement).toHaveClass(
-      'fixed',
-      'z-[35]',
-      'max-w-[100dvw]',
-      'bottom-[calc(4rem+env(safe-area-inset-bottom))]',
-    )
+    expect(saveButton.parentElement).not.toHaveClass('fixed')
 
     expect(mocks.imageUpload).toHaveBeenCalledWith(
       expect.objectContaining({

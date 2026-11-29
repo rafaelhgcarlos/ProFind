@@ -29,6 +29,7 @@ import {
 } from '../repositories/service-request.repository'
 import { listAvailableCatalog } from './catalog.service'
 import { getServiceRequestSchedulingWindow } from './service-period-policy'
+import { normalizeServiceDescription, serviceDescriptionError } from './service-request-description'
 import type { ServiceCatalog } from '../types/catalog'
 import {
   ServiceRequestError,
@@ -144,11 +145,7 @@ function normalizeCreationInput(
     validationError('Não foi possível identificar este envio. Recarregue a página.')
   }
 
-  const description = input.description
-    .trim()
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
+  const description = normalizeServiceDescription(input.description)
   const contactName = input.contactName.trim().replace(/\s+/g, ' ')
   const contactPhone = input.contactPhone.replace(/\D/g, '')
   const city = input.city.trim().replace(/\s+/g, ' ')
@@ -160,19 +157,8 @@ function normalizeCreationInput(
   const neighborhood = input.neighborhood.trim().replace(/\s+/g, ' ')
   const postalCode = input.postalCode.replace(/\D/g, '')
 
-  if (description.length < 10 || description.length > 1000) {
-    validationError('Descreva o serviço em 10 a 1.000 caracteres.')
-  }
-  if (
-    /\b[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}\b/i.test(description) ||
-    /(?:https?:\/\/|www\.)\S+/i.test(description) ||
-    /(?:\d[\s().+-]*){10,}/.test(description) ||
-    /\b\d{5}-?\d{3}\b/.test(description)
-  ) {
-    validationError(
-      'Não inclua telefone, e-mail, link ou CEP na descrição. Use os campos protegidos da solicitação.',
-    )
-  }
+  const descriptionError = serviceDescriptionError(description)
+  if (descriptionError) validationError(descriptionError)
   if (contactName.length < 2 || contactName.length > 120) {
     throw new ServiceRequestError(
       'profile-incomplete',

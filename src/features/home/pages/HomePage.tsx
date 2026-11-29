@@ -5,7 +5,6 @@ import { Link } from 'react-router-dom'
 import { AppShell } from '../../../components/layout/AppShell'
 import { FeatureCard } from '../../../components/ui/FeatureCard'
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert'
-import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { EmptyState } from '../../../components/ui/empty-state'
 import { Skeleton } from '../../../components/ui/skeleton'
@@ -15,9 +14,9 @@ import { CategoryTile } from '../components/CategoryTile'
 import { useCatalog } from '../use-catalog'
 
 const availableSteps = [
-  { icon: 'trust' as const, title: 'Crie sua conta', description: 'Cadastre-se com nome, e-mail e senha para ter uma identidade no ProFind.' },
-  { icon: 'location' as const, title: 'Escolha o serviço', description: 'Use o mesmo catálogo que organiza profissões e especialidades.' },
-  { icon: 'conversation' as const, title: 'Acompanhe o pedido', description: 'Veja procura, atribuição e atualizações reais sem promessa de atendimento.' },
+  { icon: 'trust' as const, title: 'Crie sua conta', description: 'Cadastre-se para solicitar serviços ou atuar como profissional.' },
+  { icon: 'location' as const, title: 'Escolha o serviço', description: 'Abra o catálogo e encontre a especialidade de que precisa.' },
+  { icon: 'conversation' as const, title: 'Acompanhe o pedido', description: 'Confira o andamento e veja quem confirmou o atendimento.' },
 ]
 
 export function HomePage() {
@@ -37,33 +36,34 @@ export function HomePage() {
   }, [catalogState.catalog])
   return (
     <AppShell navigation={[{ label: 'Como funciona', href: '/#como-funciona' }]} showAccountLinks>
-      <section className="overflow-hidden bg-surface-tint">
-        <div className="mx-auto grid max-w-7xl gap-9 px-4 pt-12 pb-8 sm:px-6 sm:pt-16 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,0.84fr)] lg:items-center lg:gap-16 lg:px-8 lg:pt-20 lg:pb-12">
+      <section className="border-b bg-card">
+        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,0.7fr)] lg:items-center lg:gap-16 lg:px-8 lg:py-20">
           <div className="min-w-0">
-            <Badge variant="secondary" className="gap-1.5"><MapPin className="size-3.5" aria-hidden="true" />Serviços coordenados na sua região</Badge>
-            <h1 className="mt-6 max-w-3xl text-[clamp(2.45rem,7vw,4.7rem)] leading-[1.08] font-extrabold tracking-[-0.055em] text-balance">
+            <h1 className="max-w-[16ch] text-[clamp(2rem,4.6vw,4.4rem)] leading-[1.08] font-extrabold tracking-[-0.05em] text-pretty">
               Solicite o que precisa. <span className="text-primary">O ProFind coordena a procura.</span>
             </h1>
-            <p className="mt-6 max-w-xl text-lg leading-8 text-muted-foreground">Escolha uma especialidade e, no fluxo de solicitação, informe local, data e período sem comparar propostas ou escolher um prestador.</p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <p className="mt-5 max-w-[52ch] text-base leading-relaxed text-muted-foreground sm:text-lg">Escolha uma especialidade, informe local, data e período, e acompanhe a procura por um profissional na sua região.</p>
+            <div className="mt-6 flex flex-wrap gap-3">
               <Button size="lg" className="w-full sm:w-auto" asChild><Link to="/cliente/solicitar">Solicitar serviço <ArrowRight aria-hidden="true" /></Link></Button>
-              <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild><Link to="/cadastro">Sou profissional</Link></Button>
+              <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild><Link to="/#servicos">Explorar serviços</Link></Button>
             </div>
-            <p className="mt-5 text-sm leading-6 text-muted-foreground">Entre ou crie sua conta para enviar uma solicitação com seus dados protegidos.</p>
+            <Link to="/cadastro" className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline">Sou profissional</Link>
           </div>
-          <div className="relative isolate hidden min-h-[25rem] overflow-hidden rounded-xl bg-brand-panel p-7 text-brand-panel-foreground lg:block" aria-hidden="true">
-            <div className="absolute -top-24 -right-18 size-64 rounded-full border border-brand-panel-foreground/20" />
-            <div className="absolute -top-10 -right-3 size-64 rounded-full border border-brand-panel-foreground/20" />
-            <div className="absolute -bottom-24 -left-24 size-72 rounded-full border border-brand-panel-foreground/15" />
-            <p className="relative text-sm font-semibold tracking-wider">PROFIND / CONEXÕES LOCAIS</p>
-            <div className="relative mt-14 space-y-7">
-              <div className="flex items-center gap-4"><span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-brand-panel-foreground text-brand-panel"><Wrench className="size-6" /></span><div><p className="text-xs text-brand-panel-foreground/75">01 / SERVIÇO</p><p className="mt-1 text-xl font-bold">O que você precisa</p></div></div>
-              <div className="ml-6 h-8 border-l-2 border-dashed border-brand-panel-foreground/45" />
-              <div className="flex items-center gap-4"><span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground"><MapPin className="size-6" /></span><div><p className="text-xs text-brand-panel-foreground/75">02 / SOLICITAÇÃO</p><p className="mt-1 text-xl font-bold">Local, data e período</p></div></div>
-              <div className="ml-6 h-8 border-l-2 border-dashed border-brand-panel-foreground/45" />
-              <div className="flex items-center gap-4"><span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-brand-panel-foreground text-brand-panel"><Check className="size-6" /></span><div><p className="text-xs text-brand-panel-foreground/75">03 / ACOMPANHAMENTO</p><p className="mt-1 text-xl font-bold">Procura e atribuição</p></div></div>
-            </div>
-          </div>
+          <section aria-labelledby="request-journey" className="rounded-xl border bg-background p-5 sm:p-7">
+            <h2 id="request-journey" className="text-xl font-bold tracking-tight">Da solicitação ao atendimento</h2>
+            <ol className="mt-3 divide-y">
+              {[
+                { icon: Wrench, title: 'Escolha o serviço', text: 'Selecione a especialidade e descreva o trabalho.' },
+                { icon: MapPin, title: 'Informe onde e quando', text: 'Defina o endereço, a data e o período.' },
+                { icon: Check, title: 'Acompanhe a procura', text: 'Veja quando um profissional aceitar o pedido.' },
+              ].map(({ icon: Icon, title, text }) => (
+                <li key={title} className="flex gap-3 py-4 last:pb-0">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-md bg-accent text-primary"><Icon className="size-5" aria-hidden="true" /></span>
+                  <div><p className="font-semibold">{title}</p><p className="mt-1 text-sm leading-relaxed text-muted-foreground">{text}</p></div>
+                </li>
+              ))}
+            </ol>
+          </section>
         </div>
       </section>
 
@@ -133,7 +133,7 @@ export function HomePage() {
 
       <section className="border-y bg-card">
         <div className="mx-auto grid min-w-0 max-w-7xl gap-8 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1fr)] lg:items-center lg:gap-20 lg:px-8">
-          <div><Badge variant="secondary"><ShieldCheck className="size-3.5" aria-hidden="true" />Clareza em cada etapa</Badge><h2 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">A solicitação começa com informações objetivas.</h2><p className="mt-4 leading-7 text-muted-foreground">O ProFind distribui cada pedido a profissionais compatíveis e mostra o andamento persistido, sem prometer disponibilidade ou atendimento.</p></div>
+          <div><ShieldCheck className="size-6 text-primary" aria-hidden="true" /><h2 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">Seus dados ficam protegidos.</h2><p className="mt-4 leading-7 text-muted-foreground">O ProFind encaminha o pedido a profissionais compatíveis. O atendimento é confirmado quando um deles aceita.</p></div>
           <div className="grid gap-5 sm:grid-cols-2">
             <div className="border-t pt-5"><LockKeyhole className="size-6 text-primary" aria-hidden="true" /><h3 className="mt-4 font-bold">Sua conta é privada</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">Seu acesso é protegido; seus dados de contato não viram um perfil público ao se cadastrar.</p></div>
             <div className="border-t pt-5"><MapPin className="size-6 text-primary" aria-hidden="true" /><h3 className="mt-4 font-bold">Endereço por solicitação</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">O local do atendimento pertence ao pedido e não ao perfil público do cliente.</p></div>

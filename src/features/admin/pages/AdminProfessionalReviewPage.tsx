@@ -15,6 +15,9 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type MouseEvent as ReactMouseEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
+import type { ColumnDef } from '@tanstack/react-table'
+import { AdminResultsTable } from '../components/AdminResultsTable'
+
 import { AdminLayout } from '../../../components/layout/AdminLayout'
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert'
 import { Avatar, AvatarFallback, AvatarImage } from '../../../components/ui/avatar'
@@ -95,7 +98,7 @@ const AVAILABILITY_LABELS: Record<string, string> = {
 
 const SERVICE_MODE_LABELS: Record<string, string> = {
   CITY_ONLY: 'Atende no município base',
-  RADIUS: 'Atende por raio de distância',
+  RADIUS: 'Cadastro legado · oportunidades na cidade-base',
   SELECTED_CITIES: 'Atende municípios selecionados',
 }
 
@@ -144,50 +147,30 @@ function PageLoading() {
   )
 }
 
-interface QueueCardProps {
-  item: ProfessionalReviewQueueItem
-}
-
-function QueueCard({ item }: QueueCardProps) {
-  const { operational } = item
-  const initials = item.publicName.slice(0, 2).toUpperCase()
-  return (
-    <Card className="h-full">
-      <CardHeader className="gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-center gap-3">
-          <Avatar className="size-12 border">
-            {item.profileImageUrl ? <AvatarImage src={item.profileImageUrl} alt="" /> : null}
-            <AvatarFallback>{initials}</AvatarFallback>
-          </Avatar>
-          <div className="min-w-0">
-            <CardTitle className="truncate text-lg">{item.publicName}</CardTitle>
-            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-              {item.headline || 'Apresentação ainda não preenchida'}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Badge variant={statusVariant(operational.reviewStatus)}>
-            {STATUS_LABELS[operational.reviewStatus]}
-          </Badge>
-          <Badge variant={operational.active ? 'success' : 'outline'}>
-            {operational.active ? 'Ativo' : 'Inativo'}
-          </Badge>
-        </div>
-      </CardHeader>
-      <CardContent className="flex items-end justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Versão enviada: {operational.submittedVersion ?? '—'}
-        </p>
-        <Button asChild size="sm">
-          <Link to={`/admin/profissionais/${operational.professionalId}`}>
-            Analisar cadastro
-          </Link>
-        </Button>
-      </CardContent>
-    </Card>
-  )
-}
+const queueColumns: ColumnDef<ProfessionalReviewQueueItem>[] = [
+  { id: 'profile', header: 'Profissional', cell: ({ row: { original: item } }) => (
+    <div className="flex min-w-0 items-start gap-3">
+      <Avatar className="size-11 shrink-0 border">
+        {item.profileImageUrl ? <AvatarImage src={imageKitDisplayUrl(item.profileImageUrl, 128)} alt="" /> : null}
+        <AvatarFallback>{item.publicName.slice(0, 2).toUpperCase()}</AvatarFallback>
+      </Avatar>
+      <div className="min-w-0">
+        <p className="text-base font-semibold">{item.publicName}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{item.headline || 'Apresentação ainda não preenchida'}</p>
+      </div>
+    </div>
+  ) },
+  { id: 'review', header: 'Análise', cell: ({ row: { original: { operational } } }) => (
+    <Badge variant={statusVariant(operational.reviewStatus)}>{STATUS_LABELS[operational.reviewStatus]}</Badge>
+  ) },
+  { id: 'operation', header: 'Operação', cell: ({ row: { original: { operational } } }) => (
+    <Badge variant={operational.active ? 'success' : 'outline'}>{operational.active ? 'Ativo' : 'Inativo'}</Badge>
+  ) },
+  { id: 'version', header: 'Versão enviada', cell: ({ row: { original: { operational } } }) => operational.submittedVersion ?? '—' },
+  { id: 'action', header: 'Ações', cell: ({ row: { original: { operational } } }) => (
+    <Button asChild variant="outline" className="w-full"><Link to={`/admin/profissionais/${encodeURIComponent(operational.professionalId)}`}>Analisar cadastro</Link></Button>
+  ) },
+]
 
 function AdminProfessionalQueue() {
   const { user } = useAuth()
@@ -326,9 +309,7 @@ function AdminProfessionalQueue() {
         ) : null}
         {!loading && !error && items.length > 0 ? (
           <>
-            <section aria-label="Cadastros profissionais" className="grid gap-4 lg:grid-cols-2">
-              {items.map((item) => <QueueCard key={item.operational.professionalId} item={item} />)}
-            </section>
+            <AdminResultsTable label="Cadastros profissionais" items={items} columns={queueColumns} getRowId={(item) => item.operational.professionalId} />
             <nav aria-label="Paginação da fila" className="flex items-center justify-between gap-3">
               <Button
                 variant="outline"
@@ -1041,7 +1022,6 @@ function AdminProfessionalDetail({ professionalId }: { professionalId: string })
                     <div>
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Forma de atendimento</p>
                       <p className="mt-1">{detail.profile.serviceMode ? SERVICE_MODE_LABELS[detail.profile.serviceMode] ?? detail.profile.serviceMode : 'Não informada'}</p>
-                      {detail.profile.serviceMode === 'RADIUS' && detail.profile.serviceRadiusKm !== null ? <p className="mt-1 text-muted-foreground">Até {detail.profile.serviceRadiusKm} km do município base</p> : null}
                     </div>
                     {detail.profile.serviceMode === 'SELECTED_CITIES' ? (
                       <div className="sm:col-span-2">

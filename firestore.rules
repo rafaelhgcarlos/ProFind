@@ -53,7 +53,7 @@ service cloud.firestore {
         && summary.clientId != professionalId
         && summary.categoryId in access.approvedCategoryIds
         && summary.specialtyId in access.approvedSpecialtyIds
-        && summary.cityIbgeCode in access.eligibleCityIbgeCodes
+        && coveredOpportunityCity(summary.cityIbgeCode, professionalId, access)
         && !(professionalId in summary.excludedProfessionalIds);
     }
 
@@ -65,7 +65,26 @@ service cloud.firestore {
       return hasApprovedOperationalProfile(professionalId)
         && summary.categoryId in access.approvedCategoryIds
         && summary.specialtyId in access.approvedSpecialtyIds
-        && summary.cityIbgeCode in access.eligibleCityIbgeCodes;
+        && coveredOpportunityCity(summary.cityIbgeCode, professionalId, access);
+    }
+
+    function coveredOpportunityCity(city, professionalId, access) {
+      let profile = get(/databases/$(database)/documents/professionalProfiles/$(professionalId)).data;
+      return city in access.eligibleCityIbgeCodes
+        && (city == access.approvedBaseCityIbgeCode
+          || (profile.get('serviceMode', '') == 'SELECTED_CITIES'
+            && city in access.approvedSelectedCityIbgeCodes));
+    }
+
+    function routineAllowsSlot(summary, professionalId) {
+      let path = /databases/$(database)/documents/professionalAvailability/$(professionalId);
+      let parts = summary.serviceDate.split('-');
+      let day = timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]));
+      let routine = get(path).data;
+      return exists(path)
+        && routine.professionalId == professionalId
+        && routine.paused == false
+        && summary.period in routine.days[['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'][day.dayOfWeek() - 1]];
     }
 
     function hasAvailableServiceSlot(summary, professionalId) {
@@ -74,10 +93,11 @@ service cloud.firestore {
       let availability = get(availabilityPath).data;
 
       return exists(availabilityPath)
-        && availability.professionalId == professionalId
-        && availability.serviceDate == summary.serviceDate
-        && availability.period == summary.period
-        && availability.available == true;
+        ? availability.professionalId == professionalId
+          && availability.serviceDate == summary.serviceDate
+          && availability.period == summary.period
+          && availability.available == true
+        : routineAllowsSlot(summary, professionalId);
     }
 
     function canReadOpportunityDetails(requestId, professionalId) {
@@ -2150,11 +2170,11 @@ service cloud.firestore {
         && after.approvedBaseCityIbgeCode == profile.baseLocation.ibgeCode
         && after.approvedSelectedCityIbgeCodes
           == profile.get('selectedCityIbgeCodes', [])
-        && after.eligibleCityIbgeCodes.hasAll(
-          [profile.baseLocation.ibgeCode]
-        )
-        && after.eligibleCityIbgeCodes.hasAll(
-          profile.get('selectedCityIbgeCodes', [])
+        && after.eligibleCityIbgeCodes.size() == after.eligibleCityIbgeCodes.toSet().size()
+        && after.eligibleCityIbgeCodes.toSet() == (
+          profile.get('serviceMode', '') == 'SELECTED_CITIES'
+            ? profile.get('selectedCityIbgeCodes', []).toSet().union([profile.baseLocation.ibgeCode].toSet())
+            : [profile.baseLocation.ibgeCode].toSet()
         );
     }
 
@@ -2621,6 +2641,31 @@ service cloud.firestore {
 
     // Disponibilidade discreta por data/período. A reserva em coleção separada
     // é a trava única que impede dois atendimentos no mesmo slot.
+    function validRoutineDay(periods) {
+      return periods is list
+        && periods.toSet().size() == periods.size()
+        && periods.hasOnly(['MORNING', 'AFTERNOON', 'EVENING']);
+    }
+
+    match /professionalAvailability/{professionalId} {
+      allow get: if isDocumentOwner(professionalId) || isActiveAdmin();
+      allow create, update: if isDocumentOwner(professionalId)
+        && hasProfessionalRole(professionalId)
+        && request.resource.data.keys().hasOnly(['professionalId', 'paused', 'days', 'updatedAt'])
+        && request.resource.data.professionalId == professionalId
+        && request.resource.data.paused is bool
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.days is map
+        && request.resource.data.days.keys().hasOnly(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
+        && validRoutineDay(request.resource.data.days.mon)
+        && validRoutineDay(request.resource.data.days.tue)
+        && validRoutineDay(request.resource.data.days.wed)
+        && validRoutineDay(request.resource.data.days.thu)
+        && validRoutineDay(request.resource.data.days.fri)
+        && validRoutineDay(request.resource.data.days.sat)
+        && validRoutineDay(request.resource.data.days.sun);
+    }
+
     match /professionalAvailability/{professionalId}/slots/{slotId} {
       allow get: if isDocumentOwner(professionalId) || isActiveAdmin();
       allow list: if false;

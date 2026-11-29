@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --ui-motion-duration: 140ms;
+  --ui-motion-duration: 180ms;
 }
 
 @utility ui-transition {
@@ -22,20 +22,20 @@
 }
 
 :root {
-  --background: #f8f8f4;
-  --foreground: #18312d;
+  --background: #f7f8f7;
+  --foreground: #192923;
   --card: #ffffff;
-  --field: #fbfcfa;
-  --card-foreground: #18312d;
+  --field: #fafbf9;
+  --card-foreground: var(--foreground);
   --popover: #ffffff;
-  --popover-foreground: #18312d;
+  --popover-foreground: var(--foreground);
   --primary: #075c50;
   --primary-foreground: #ffffff;
   --primary-strong: #06483e;
   --secondary: #e5f3ed;
   --secondary-foreground: #164b40;
-  --muted: #eeefeb;
-  --muted-foreground: #50645e;
+  --muted: #edf0ee;
+  --muted-foreground: #4c6058;
   --accent: #d8f2e5;
   --accent-foreground: #124b40;
   --destructive: #b42318;
@@ -62,10 +62,10 @@
 }
 
 .dark {
-  --background: #0c1614;
-  --foreground: #e9f2ef;
-  --card: #121f1c;
-  --field: #0b1714;
+  --background: #111715;
+  --foreground: #edf3f0;
+  --card: #19211e;
+  --field: #131b18;
   --card-foreground: #e9f2ef;
   --popover: #172622;
   --popover-foreground: #e9f2ef;
@@ -134,7 +134,7 @@
   --color-brand-panel: var(--brand-panel);
   --color-brand-panel-foreground: var(--brand-panel-foreground);
   --color-overlay: var(--overlay);
-  --shadow-soft: 0 12px 32px -20px var(--shadow-color);
+  --shadow-soft: 0 2px 6px -3px var(--shadow-color), 0 10px 30px -18px var(--shadow-color);
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
   --radius-lg: 1rem;

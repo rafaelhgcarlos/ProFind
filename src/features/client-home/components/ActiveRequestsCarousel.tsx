@@ -136,8 +136,8 @@ export function ActiveRequestsCarousel({ items, specialties, stale }: {
             {stale ? 'Pedidos ativos' : title}
           </h2>
           {showControls ? (
-            <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
-              <span className="sr-only">Posição </span>{position.index + 1} / {position.total}
+            <span className="rounded-full border bg-card px-2.5 py-1 text-sm font-medium text-muted-foreground tabular-nums" aria-live="polite">
+              <span className="sr-only">Posição </span>{position.index + 1} de {position.total}
             </span>
           ) : null}
         </div>

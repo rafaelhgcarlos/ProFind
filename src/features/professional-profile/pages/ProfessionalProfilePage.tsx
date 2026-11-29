@@ -23,7 +23,6 @@ import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/aler
 import { Button } from '../../../components/ui/button'
 import {
   Card,
-  CardContent,
   CardDescription,
   CardFooter,
   CardHeader,
@@ -96,7 +95,6 @@ import type {
 import type { ProfessionalOperationalReview } from '../../../types/professional-review'
 import {
   BRAZILIAN_STATE_CODES,
-  PROFESSIONAL_SERVICE_RADIUS_OPTIONS,
 } from '../../../types/professional-profile'
 import { useAuth } from '../../auth/use-auth'
 import { ModeSwitcher } from '../../onboarding/components/ModeSwitcher'
@@ -205,18 +203,13 @@ const serviceModeOptions: Array<{
 }> = [
   {
     value: 'CITY_ONLY',
-    label: 'Somente na minha cidade',
-    description: 'Atendimento dentro do município selecionado.',
-  },
-  {
-    value: 'RADIUS',
-    label: 'Minha cidade e regiões próximas',
-    description: 'Informe uma faixa aproximada de deslocamento.',
+    label: 'Somente a cidade-base',
+    description: 'Receba pedidos do município em que você está localizado.',
   },
   {
     value: 'SELECTED_CITIES',
-    label: 'Cidades selecionadas',
-    description: 'Escolha explicitamente os municípios atendidos.',
+    label: 'Várias cidades',
+    description: 'Atenda na cidade-base e acrescente outros municípios pelo nome e UF.',
   },
 ]
 
@@ -530,24 +523,44 @@ export function ProfessionalProfilePage() {
     () => JSON.stringify(form) !== JSON.stringify(baselineForm),
     [baselineForm, form],
   )
-  const completionItems = [
-    !publicationErrors.publicName,
-    !publicationErrors.categoryIds && !publicationErrors.specialtyIds,
-    !publicationErrors.phone && !publicationErrors.contactVisibility,
-    !publicationErrors.baseLocation,
-    !publicationErrors.serviceMode &&
-      !publicationErrors.serviceRadiusKm &&
-      !publicationErrors.selectedCities,
+  const completionItems: { label: string; section: ProfileSectionId | 'portfolio'; complete: boolean }[] = [
+    {
+      label: 'Apresentação',
+      section: 'presentation',
+      complete: !publicationErrors.publicName && !publicationErrors.headline && !publicationErrors.bio && !publicationErrors.experienceYears,
+    },
+    {
+      label: 'Categoria e especialidade',
+      section: 'services',
+      complete: !publicationErrors.categoryIds && !publicationErrors.specialtyIds,
+    },
+    {
+      label: 'Telefone e visibilidade',
+      section: 'contact',
+      complete: !publicationErrors.phone && !publicationErrors.contactVisibility,
+    },
+    {
+      label: 'Localização e área de atendimento',
+      section: 'service-area',
+      complete: !publicationErrors.baseLocation && !publicationErrors.serviceMode && !publicationErrors.serviceRadiusKm
+        && !publicationErrors.selectedCities && !publicationErrors.availability && !publicationErrors.privateLocation,
+    },
   ]
-  const completion = Math.round(
-    (completionItems.filter(Boolean).length / completionItems.length) * 100,
-  )
+  if (publicationErrors.profileImage) completionItems.push({ label: 'Foto de perfil', section: 'profile-photo', complete: false })
+  if (publicationErrors.portfolioImages) completionItems.push({ label: 'Portfólio', section: 'portfolio', complete: false })
+  const completion = Math.round((completionItems.filter((item) => item.complete).length / completionItems.length) * 100)
   const categoryNames = (catalog?.categories ?? [])
     .filter((category) => form.categoryIds.includes(category.id))
     .map((category) => category.name)
   const specialtyNames = (catalog?.specialties ?? [])
     .filter((specialty) => form.specialtyIds.includes(specialty.id))
     .map((specialty) => specialty.name)
+  useEffect(() => {
+    if (submissionError && !Object.values(fieldErrors).some(Boolean)) {
+      document.getElementById('professional-save-feedback')?.focus()
+    }
+  }, [fieldErrors, submissionError])
+
   const sectionHasError: Record<ProfileSectionId, boolean> = {
     presentation: Boolean(
       fieldErrors.publicName ||
@@ -558,14 +571,14 @@ export function ProfessionalProfilePage() {
     'profile-photo': Boolean(fieldErrors.profileImage),
     services: Boolean(fieldErrors.categoryIds || fieldErrors.specialtyIds),
     contact: Boolean(
-      fieldErrors.phone || fieldErrors.contactVisibility || fieldErrors.privateLocation,
+      fieldErrors.phone || fieldErrors.contactVisibility,
     ),
     'service-area': Boolean(
       fieldErrors.baseLocation ||
         fieldErrors.serviceMode ||
         fieldErrors.serviceRadiusKm ||
         fieldErrors.selectedCities ||
-        fieldErrors.availability,
+        fieldErrors.availability || fieldErrors.privateLocation,
     ),
   }
 
@@ -1094,10 +1107,6 @@ export function ProfessionalProfilePage() {
                 : `professional-${firstInvalidField}`
             document.getElementById(targetId)?.focus()
           })
-        } else {
-          requestAnimationFrame(() =>
-            document.getElementById('professional-save-feedback')?.focus(),
-          )
         }
       } else {
         const message = 'Não foi possível salvar seu perfil agora.'
@@ -1197,6 +1206,23 @@ export function ProfessionalProfilePage() {
     />
   )
 
+  const checklist = <ul className="grid gap-2 text-sm">
+    {completionItems.map(({ label, section, complete }) => {
+      const Icon = complete ? Check : Circle
+      return <li key={section} className="flex items-center gap-2" aria-label={`${label}: ${complete ? 'completo' : 'pendente'}`}>
+        <Icon className={complete ? 'size-4 shrink-0 text-success' : 'size-4 shrink-0 text-warning'} aria-hidden="true" />
+        {complete ? <span>{label}</span> : section === 'portfolio' ? (
+          <Link className="inline-flex min-h-11 items-center font-semibold text-primary underline" to="/profissional/portfolio">{label}</Link>
+        ) : (
+          <button type="button" className="min-h-11 rounded-sm py-1 text-left font-semibold text-primary underline underline-offset-4" onClick={() => {
+            setSectionOpen(section, true)
+            document.getElementById(`profile-section-${section}-trigger`)?.focus()
+          }}>{label}</button>
+        )}
+      </li>
+    })}
+  </ul>
+
   return layout(
     <div className="min-w-0 space-y-6">
       <ProfileBuilderHeader
@@ -1214,6 +1240,28 @@ export function ProfessionalProfilePage() {
         onPrimaryAction={() => void handleSave('PUBLISHED')}
       />
 
+      <details className="rounded-lg border bg-card px-4">
+        <summary className="min-h-11 cursor-pointer py-3 font-semibold">Checklist para análise</summary>
+        <div className="space-y-3 pb-4"><p className="text-sm text-muted-foreground">Rascunhos ficam privados. O envio encaminha o cadastro para análise.</p>{checklist}</div>
+      </details>
+      <section aria-label="Cobertura de atendimento" className="grid gap-3 rounded-lg border bg-card p-4 text-sm sm:grid-cols-2">
+        <div>
+          <h2 className="font-semibold">Área configurada</h2>
+          <p className="mt-1 text-muted-foreground">{[
+            form.baseLocation.city && `${form.baseLocation.city} / ${form.baseLocation.stateCode}`,
+            ...(form.serviceMode === 'SELECTED_CITIES' ? form.selectedCities.filter((city) => city.ibgeCode !== form.baseLocation.ibgeCode).map((city) => `${city.city} / ${city.stateCode}`) : []),
+          ].filter(Boolean).join(' · ') || 'Informe a cidade-base.'}</p>
+        </div>
+        <div>
+          <h2 className="font-semibold">Cobertura autorizada</h2>
+          <p className="mt-1 text-muted-foreground">{operationalReview?.reviewStatus === 'APPROVED' && operationalReview.active && operationalReview.approvedVersion === operationalReview.profileVersion && professionalProfile
+            ? [professionalProfile.baseLocation, ...(professionalProfile.serviceMode === 'SELECTED_CITIES' ? professionalProfile.selectedCities.filter((city) => city.ibgeCode !== professionalProfile.baseLocation.ibgeCode) : [])]
+              .filter((city) => operationalReview.eligibleCityIbgeCodes.includes(city.ibgeCode))
+              .map((city) => `${city.city} / ${city.stateCode}`).join(' · ') || 'Nenhum município habilitado.'
+            : 'Sem cobertura ativa no momento.'}</p>
+          <p className="mt-1 text-muted-foreground">Mudanças na área passam por nova análise antes de liberar oportunidades.</p>
+        </div>
+      </section>
       <ProfessionalReviewStatusCard
         review={operationalReview}
         profileExists={professionalProfile !== null}
@@ -1703,7 +1751,7 @@ export function ProfessionalProfilePage() {
           id="profile-section-service-area"
           title="Atendimento"
           description="Use o CEP para preencher a localização ou selecione UF e município manualmente. Só cidade, UF e área atendida ficam públicas."
-          summary={`${form.baseLocation.city || 'Localização pendente'}${form.baseLocation.stateCode ? `, ${form.baseLocation.stateCode}` : ''}${form.serviceMode === 'RADIUS' && form.serviceRadiusKm ? ` · até ${form.serviceRadiusKm} km` : ''}`}
+          summary={`${form.baseLocation.city || 'Localização pendente'}${form.baseLocation.stateCode ? `, ${form.baseLocation.stateCode}` : ''}${form.serviceMode === 'SELECTED_CITIES' ? ` · +${form.selectedCities.length} municípios` : ''}`}
           open={openSections.has('service-area')}
           complete={
             !publicationErrors.baseLocation &&
@@ -1903,37 +1951,7 @@ export function ProfessionalProfilePage() {
             </fieldset>
 
             {form.serviceMode === 'RADIUS' ? (
-              <fieldset
-                id="professional-serviceRadiusKm"
-                tabIndex={-1}
-                className="space-y-3 sm:col-span-2"
-                aria-invalid={Boolean(fieldErrors.serviceRadiusKm)}
-                aria-describedby={fieldErrors.serviceRadiusKm ? 'professional-serviceRadiusKm-error' : 'professional-serviceRadiusKm-help'}
-              >
-                <legend className="text-sm font-semibold">Raio aproximado <span aria-hidden="true">*</span></legend>
-                <RadioGroup
-                  aria-label="Raio aproximado"
-                  value={form.serviceRadiusKm}
-                  disabled={isSaving || isSuspended}
-                  className="grid grid-cols-2 gap-2 sm:grid-cols-5"
-                  onValueChange={(value) => updateField('serviceRadiusKm', value)}
-                >
-                  {PROFESSIONAL_SERVICE_RADIUS_OPTIONS.map((radius) => (
-                    <label
-                      key={radius}
-                      htmlFor={`professional-radius-${radius}`}
-                      className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-accent/40 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5"
-                    >
-                      <RadioGroupItem id={`professional-radius-${radius}`} value={String(radius)} aria-label={`${radius} km`} />
-                      {radius} km
-                    </label>
-                  ))}
-                </RadioGroup>
-                <p id="professional-serviceRadiusKm-help" className="text-xs text-muted-foreground">
-                  Faixa informativa de deslocamento. O cálculo geográfico exato será tratado na issue #9.
-                </p>
-                <FieldError id="professional-serviceRadiusKm-error" message={fieldErrors.serviceRadiusKm} />
-              </fieldset>
+              <p className="text-sm text-muted-foreground">Seu cadastro anterior usa uma distância informativa. Para oportunidades, a cobertura desse cadastro é a cidade-base. Escolha uma das opções acima para atualizar a área.</p>
             ) : null}
 
             {form.serviceMode === 'SELECTED_CITIES' ? (
@@ -1970,7 +1988,7 @@ export function ProfessionalProfilePage() {
                   id="professional-selectedCity"
                   label="Adicionar município"
                   stateCode={selectedCityStateCode}
-                  excludedIbgeCodes={form.selectedCities.map((location) => location.ibgeCode)}
+                  excludedIbgeCodes={[form.baseLocation.ibgeCode, ...form.selectedCities.map((location) => location.ibgeCode)]}
                   disabled={
                     isSaving || isSuspended || form.selectedCities.length >= 10
                   }
@@ -2105,66 +2123,6 @@ export function ProfessionalProfilePage() {
 
         <aside className="hidden min-w-0 space-y-5 xl:sticky xl:top-[calc(var(--app-header-height)+2rem)] xl:block">
         {profilePreview}
-        <Card>
-          <CardHeader>
-            <CardTitle>Checklist para análise</CardTitle>
-            <CardDescription>
-              Rascunhos ficam privados. Enviar o cadastro não concede aprovação nem ativação.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm font-semibold">Pronto para enviar</p>
-            <ul className="mt-3 space-y-3 text-sm">
-              {[
-                {
-                  key: 'publicName',
-                  label: 'Nome público',
-                  complete: !publicationErrors.publicName,
-                },
-                {
-                  key: 'services',
-                  label: 'Categoria e especialidade',
-                  complete:
-                    !publicationErrors.categoryIds &&
-                    !publicationErrors.specialtyIds,
-                },
-                {
-                  key: 'contact',
-                  label: 'Telefone de contato',
-                  complete:
-                    !publicationErrors.phone &&
-                    !publicationErrors.contactVisibility,
-                },
-                {
-                  key: 'baseLocation',
-                  label: 'Localização base',
-                  complete: !publicationErrors.baseLocation,
-                },
-                {
-                  key: 'serviceArea',
-                  label: 'Área de atendimento',
-                  complete:
-                    !publicationErrors.serviceMode &&
-                    !publicationErrors.serviceRadiusKm &&
-                    !publicationErrors.selectedCities,
-                },
-              ].map(({ key, label, complete }) => {
-                const Icon = complete ? Check : Circle
-                return (
-                  <li
-                    key={key}
-                    className="flex items-start gap-2"
-                    aria-label={`${label}: ${complete ? 'completo' : 'pendente'}`}
-                  >
-                    <Icon className={complete ? 'mt-0.5 size-4 text-success' : 'mt-0.5 size-4 text-muted-foreground'} aria-hidden="true" />
-                    <span className={complete ? 'text-foreground' : 'text-muted-foreground'}>{label}</span>
-                  </li>
-                )
-              })}
-            </ul>
-          </CardContent>
-        </Card>
-
         <PrivacyNotice title="Dados protegidos">
           CEP, bairro e telefone privado ficam em um documento separado, acessível somente por você e pelo backend autorizado. Rua, número e complemento não são coletados.
         </PrivacyNotice>

@@ -362,7 +362,7 @@ function assertExpected(
 
 function eligibleCities(profile: DocumentData) {
   const baseCode = profile.baseLocation?.ibgeCode
-  const selected = stringArray(profile, 'selectedCityIbgeCodes')
+  const selected = profile.serviceMode === 'SELECTED_CITIES' ? stringArray(profile, 'selectedCityIbgeCodes') : []
   return [...new Set([
     ...(typeof baseCode === 'string' && baseCode ? [baseCode] : []),
     ...selected,

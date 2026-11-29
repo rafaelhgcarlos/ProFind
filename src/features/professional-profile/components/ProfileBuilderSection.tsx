@@ -1,4 +1,6 @@
 import { CheckCircle2, ChevronDown, CircleAlert } from 'lucide-react'
+import { domAnimation, LazyMotion, useReducedMotion } from 'motion/react'
+import * as m from 'motion/react-m'
 import type { ReactNode } from 'react'
 
 import { cn } from '../../../utils/cn'
@@ -28,6 +30,7 @@ export function ProfileBuilderSection({
   children,
   footer,
 }: ProfileBuilderSectionProps) {
+  const reducedMotion = useReducedMotion()
   const contentId = `${id}-content`
   const triggerId = `${id}-trigger`
 
@@ -78,7 +81,11 @@ export function ProfileBuilderSection({
           />
         </button>
       </h2>
-      <div
+      <LazyMotion features={domAnimation}>
+      <m.div
+        animate={open || reducedMotion ? { opacity: 1 } : { opacity: 0.7 }}
+        initial={false}
+        transition={{ duration: reducedMotion ? 0 : 0.18 }}
         id={contentId}
         role="region"
         aria-labelledby={triggerId}
@@ -93,7 +100,8 @@ export function ProfileBuilderSection({
             {footer}
           </div>
         ) : null}
-      </div>
+      </m.div>
+      </LazyMotion>
     </section>
   )
 }

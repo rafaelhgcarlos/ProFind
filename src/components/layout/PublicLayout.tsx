@@ -56,7 +56,6 @@ export function PublicLayout({ children, navigation = [], showAccountLinks = fal
       <footer className="border-t">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-8 text-sm text-muted-foreground sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
           <span>ProFind — serviços e profissionais mais próximos.</span>
-          <span>Escolhas com contexto, conversa e confiança.</span>
         </div>
       </footer>
     </div>

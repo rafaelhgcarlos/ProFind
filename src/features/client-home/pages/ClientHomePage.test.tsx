@@ -155,9 +155,8 @@ describe('ClientHomePage', () => {
   it('personaliza a saudação e transforma o catálogo real em atalhos da solicitação', () => {
     renderPage()
 
-    expect(screen.getByRole('heading', { name: /olá, marina/i })).toHaveTextContent(
-      'Encontre o serviço para sua casa.',
-    )
+    expect(screen.getByRole('heading', { name: /olá, marina/i })).toBeVisible()
+    expect(screen.getByText('Encontre o serviço de que você precisa.')).toBeVisible()
     expect(screen.getByRole('link', { name: 'Solicitar serviço' })).toHaveAttribute(
       'href',
       '/cliente/solicitar',
@@ -274,7 +273,7 @@ describe('ClientHomePage', () => {
     expect(swiper.activeIndex).toBe(1)
     fireEvent.keyDown(track, { key: 'ArrowRight' })
     expect(swiper.activeIndex).toBe(2)
-    expect(screen.getByText('3 / 7')).toBeVisible()
+    expect(screen.getByText('3 de 7')).toBeVisible()
 
     const links = screen.getAllByRole('link', { name: 'Acompanhar pedido' })
     expect(links).toHaveLength(7)

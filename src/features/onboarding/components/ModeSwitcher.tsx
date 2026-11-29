@@ -68,7 +68,7 @@ export function ModeSwitcher() {
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          size="sm"
+          className="px-2.5 sm:px-3"
           loading={isSwitching}
           loadingLabel="Alternando…"
           aria-label={`Modo atual: ${roleLabels[currentMode]}. Alternar modo`}
